@@ -881,7 +881,7 @@ func TestWeissPreviewFits(t *testing.T) {
 		if n := utf8.RuneCountInString(text); n > 4000 {
 			t.Fatalf("preview is %d characters", n)
 		}
-		if !strings.Contains(text, "#general #culture #whispers") {
+		if !strings.Contains(text, "#general #culture #kaffeehaus") {
 			t.Fatalf("shared overwrites aren't grouped:\n%s", text)
 		}
 	}

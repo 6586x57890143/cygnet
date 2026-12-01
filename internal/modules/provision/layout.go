@@ -206,9 +206,8 @@ var weiss = Layout{
 			)},
 		}},
 		{Name: "salon", Channels: []Channel{
-			{Emoji: "🥂", Name: "general", Topic: "the long table: everyone, everything, every language", Overwrites: inside()},
+			{Emoji: "🥂", Name: "general", Topic: "the long table: everyone, everything, every language. what's said here is gone after five days", Overwrites: inside()},
 			{Emoji: "🎨", Name: "culture", Topic: "art, music, books, food, places", Overwrites: inside()},
-			{Emoji: "🕯", Name: "whispers", Topic: "gone after a week", Overwrites: inside()},
 			{Emoji: "☕", Name: "kaffeehaus", Voice: true, Overwrites: inside()},
 		}},
 		{Name: "nest", Staff: true, Channels: []Channel{
