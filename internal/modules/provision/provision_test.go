@@ -280,7 +280,7 @@ func TestCheckAgain(t *testing.T) {
 
 func TestModule(t *testing.T) {
 	m := module(nil)
-	if m.Name() != "provision" || m.Perms() != needs(flock) || len(m.Commands()) != 1 || m.Components()[0].ID != refresh {
+	if m.Name() != "provision" || m.Perms() != needs(flock)|needs(weiss) || len(m.Commands()) != 1 || m.Components()[0].ID != refresh {
 		t.Fatal("contract")
 	}
 	if m.Commands()[0].Tier != core.Admin || m.Want().Required == 0 || m.Help().About == "" {

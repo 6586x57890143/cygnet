@@ -143,10 +143,17 @@ var flock = Layout{
 	},
 }
 
-// inside is a channel only the base role sees: whoever joined untraced is
-// left in the lobby.
+// risky is what a member can bring in from outside the server: links that
+// unfurl, files, other servers' emoji, stickers and sounds, and apps they
+// installed themselves. weiss holds it back until a member has earned the
+// hidden role vertraut, by a rule whose threshold no member is told.
+const risky = discord.PermissionEmbedLinks | discord.PermissionAttachFiles | discord.PermissionUseExternalEmojis |
+	discord.PermissionUseExternalStickers | discord.PermissionUseExternalSounds | discord.PermissionUseExternalApps
+
+// inside is a channel only the base role sees, whoever joined untraced left
+// in the lobby, where only the trusted bring anything in from outside.
 func inside(more ...Overwrite) []Overwrite {
-	return append([]Overwrite{{Role: Everyone, Deny: see}, {Role: "weiß", Allow: see}}, more...)
+	return append([]Overwrite{{Role: Everyone, Deny: see | risky}, {Role: "weiß", Allow: see}, {Role: "vertraut", Allow: risky}}, more...)
 }
 
 // weiss is weißcord: a closed salon for people who love Europe. Everyone
@@ -155,7 +162,7 @@ func inside(more ...Overwrite) []Overwrite {
 // which points to the waitlist.
 var weiss = Layout{
 	Name:     "weiss",
-	About:    "a closed salon: a lobby for whoever isn't let in yet, white for everyone who is, a little colour for the active and the generous",
+	About:    "a closed salon: a lobby for whoever isn't let in yet, white for everyone who is, a little colour for the active and the generous, and outside links and media only for the trusted",
 	Reports:  "cygnet",
 	BotColor: 0x9AA3B5,
 	Base:     "weiß",
@@ -167,6 +174,7 @@ var weiss = Layout{
 		{Name: "porzellan", Color: 0xDCE6F0},
 		{Name: "elfenbein", Color: 0xF3ECDD},
 		{Name: "weiß", Color: 0xFFFFFF},
+		{Name: "vertraut"},
 	},
 	Categories: []Category{
 		{Name: "empfang", Channels: []Channel{

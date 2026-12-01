@@ -844,3 +844,20 @@ func TestWeiss(t *testing.T) {
 		}
 	}
 }
+
+// Inside weiss, only vertraut brings anything in from outside.
+func TestWeissTrust(t *testing.T) {
+	ch := weiss.Categories[1].Channels[0]
+	var everyone, trusted discord.Permissions
+	for _, o := range ch.Overwrites {
+		switch o.Role {
+		case Everyone:
+			everyone = o.Deny
+		case "vertraut":
+			trusted = o.Allow
+		}
+	}
+	if everyone&risky != risky || trusted != risky {
+		t.Fatalf("#%s denies %d, trusts %d", ch.Name, everyone, trusted)
+	}
+}
