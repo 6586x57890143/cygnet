@@ -24,6 +24,9 @@ type Layout struct {
 	// Onboarding is what someone joining sees, or nil to leave the
 	// server's alone.
 	Onboarding *Onboarding
+	// Base is the role a join cygnet can trace is given, or "" for none.
+	// A layout that gates on it lets an untraced join see only its lobby.
+	Base string
 }
 
 // Role is one role the layout keeps. Perms are its server-wide permissions.
@@ -81,7 +84,7 @@ const (
 )
 
 // layouts are compiled in, by name.
-var layouts = []Layout{flock}
+var layouts = []Layout{flock, weiss}
 
 // flock is a small community server the birds work in together: read-only
 // announcements skua's notify can still post to, a place to talk, rooms
@@ -136,6 +139,81 @@ var flock = Layout{
 				{Emoji: "🎮", Title: "playing games", Channels: []string{"play"}},
 				{Emoji: "💬", Title: "just talking", Channels: []string{"general"}},
 			},
+		}},
+	},
+}
+
+// risky is what a member can bring in from outside the server: links that
+// unfurl, files, other servers' emoji, stickers and sounds, and apps they
+// installed themselves. weiss holds it back until a member has earned the
+// hidden role vertraut, by a rule whose threshold no member is told.
+const risky = discord.PermissionEmbedLinks | discord.PermissionAttachFiles | discord.PermissionUseExternalEmojis |
+	discord.PermissionUseExternalStickers | discord.PermissionUseExternalSounds | discord.PermissionUseExternalApps
+
+// inside is a channel only the base role sees, whoever joined untraced left
+// in the lobby, where only the trusted bring anything in from outside.
+func inside(more ...Overwrite) []Overwrite {
+	return append([]Overwrite{{Role: Everyone, Deny: see | risky}, {Role: "weiß", Allow: see}, {Role: "vertraut", Allow: risky}}, more...)
+}
+
+// weiss is weißcord: a closed salon for people who love Europe. Everyone
+// let in through cygnet is weiß, plain white; activity and bringing people
+// colour a member a little; a join cygnet can't trace sees only the lobby,
+// which points to the waitlist.
+var weiss = Layout{
+	Name:     "weiss",
+	About:    "a closed salon: a lobby for whoever isn't let in yet, white for everyone who is, a little colour for the active and the generous, and outside links and media only for the trusted",
+	Reports:  "cygnet",
+	BotColor: 0x9AA3B5,
+	Base:     "weiß",
+	Roles: []Role{
+		{Name: "mod", Color: 0x2B4FA3, Perms: moderate, Hoist: true},
+		{Name: "mäzen", Color: 0xE6D3A3},
+		{Name: "pate", Color: 0xEDE2C4},
+		{Name: "pastell", Color: 0xC9DCCB},
+		{Name: "porzellan", Color: 0xDCE6F0},
+		{Name: "elfenbein", Color: 0xF3ECDD},
+		{Name: "weiß", Color: 0xFFFFFF},
+		{Name: "vertraut"},
+	},
+	Categories: []Category{
+		{Name: "empfang", Channels: []Channel{
+			{Emoji: "📜", Name: "regeln", Topic: "wie dieser salon funktioniert", Overwrites: []Overwrite{
+				{Role: Everyone, Deny: send},
+				{Role: "mod", Allow: send},
+			}},
+			{Emoji: "🚪", Name: "lobby", Topic: "invitation only: join the line at cygnet.lol/weisscord", Overwrites: []Overwrite{
+				{Role: Everyone, Deny: send},
+				{Role: "weiß", Deny: see},
+				{Role: "mod", Allow: see | send},
+			}},
+			{Emoji: "📣", Name: "ankündigungen", Topic: "news from the salon", Overwrites: []Overwrite{
+				{Role: Everyone, Deny: see | send},
+				{Role: "weiß", Allow: see},
+				{Role: "mod", Allow: see | send},
+				{Role: "skua", Allow: see | post},
+			}},
+		}},
+		{Name: "salon", Channels: []Channel{
+			{Emoji: "💬", Name: "allgemein", Overwrites: inside()},
+			{Emoji: "🍷", Name: "küche", Topic: "food, wine, what's on the table", Overwrites: inside()},
+			{Emoji: "🎼", Name: "kultur", Topic: "music, art, books, buildings", Overwrites: inside()},
+			{Emoji: "🗺", Name: "reisen", Topic: "where you've been and where to go", Overwrites: inside()},
+			{Emoji: "🗣", Name: "sprachen", Topic: "every language of the continent welcome", Overwrites: inside()},
+		}},
+		{Name: "flüchtig", Channels: []Channel{
+			{Emoji: "🕯", Name: "flüstern", Topic: "messages here are gone after a week", Overwrites: inside()},
+		}},
+		{Name: "saal", Channels: []Channel{
+			{Emoji: "🔊", Name: "kaffeehaus", Voice: true, Overwrites: inside()},
+		}},
+		{Name: "nest", Channels: []Channel{
+			{Emoji: "🦢", Name: "cygnet", Topic: "where the birds report on this server, and cygnet says when it drifts from its layout", Overwrites: []Overwrite{
+				{Role: Everyone, Deny: see},
+				{Role: "mod", Allow: see},
+				{Role: Self, Allow: see | post},
+				{Role: Birds, Allow: see | post},
+			}},
 		}},
 	},
 }

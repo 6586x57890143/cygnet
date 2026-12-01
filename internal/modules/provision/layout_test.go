@@ -808,3 +808,56 @@ func TestNames(t *testing.T) {
 		t.Error("a channel with no emoji is its name")
 	}
 }
+
+// weiss applies whole to an empty server, gates everything but the rules
+// and the lobby on its base role, and a second plan is empty.
+func TestWeiss(t *testing.T) {
+	g := newGuild()
+	m := module(nil)
+	read := func() planned {
+		p, err := m.read(context.Background(), g, guild, self, weiss, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := read()
+	if _, err := apply(context.Background(), g, guard.New(), p.s, weiss, p.changes, func(int) {}); err != nil {
+		t.Fatal(err)
+	}
+	if again := read(); len(again.changes) != 0 {
+		t.Fatalf("a second plan still has:\n%s", lines(again.changes))
+	}
+	if l, ok := layout("weiss"); !ok || l.Base != "weiß" {
+		t.Fatal("weiss isn't compiled in with its base")
+	}
+	open := map[string]bool{"regeln": true, "lobby": true, "cygnet": true}
+	for _, c := range weiss.Categories {
+		for _, ch := range c.Channels {
+			hidden := false
+			for _, o := range ch.Overwrites {
+				hidden = hidden || (o.Role == Everyone && o.Deny&see != 0)
+			}
+			if hidden == open[ch.Name] && ch.Name != "cygnet" {
+				t.Fatalf("#%s: hidden from @everyone %v", ch.Name, hidden)
+			}
+		}
+	}
+}
+
+// Inside weiss, only vertraut brings anything in from outside.
+func TestWeissTrust(t *testing.T) {
+	ch := weiss.Categories[1].Channels[0]
+	var everyone, trusted discord.Permissions
+	for _, o := range ch.Overwrites {
+		switch o.Role {
+		case Everyone:
+			everyone = o.Deny
+		case "vertraut":
+			trusted = o.Allow
+		}
+	}
+	if everyone&risky != risky || trusted != risky {
+		t.Fatalf("#%s denies %d, trusts %d", ch.Name, everyone, trusted)
+	}
+}
