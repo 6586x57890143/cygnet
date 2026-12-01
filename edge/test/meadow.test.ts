@@ -62,3 +62,10 @@ test("weißcord unfurls as the meadow, its server's own links too", () => {
   const other = page({ name: "i/abc", title: "elsewhere", guild: "175928847299117063", line: "", minAgeDays: 30, server: true }, 0, { kind: "server", code: "abc", from: "steve", expires: 0, now: 0 }, "key");
   assert.match(other, /art\/og\.gif/);
 });
+
+test("weißcord's unfurl is titled wßc, with no line under it", () => {
+  const html = page({ name: "weisscord", title: "weißcord", line: "something is gathering", minAgeDays: 30 }, 1, { kind: "open" }, "key");
+  assert.match(html, /<meta property="og:title" content="wßc">/);
+  assert.doesNotMatch(html, /og:description|name="description"|something is gathering/);
+  assert.match(html, /<title>weißcord<\/title>/);
+});
