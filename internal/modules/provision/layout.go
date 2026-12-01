@@ -40,6 +40,10 @@ type Role struct {
 type Category struct {
 	Name     string
 	Channels []Channel
+	// Staff is a category members never see. It stands outside the tree
+	// the others draw down the sidebar, so the last category a member sees
+	// ends it.
+	Staff bool
 }
 
 // Channel is one channel. On Discord it is called Emoji, sep, Name
@@ -120,7 +124,7 @@ var flock = Layout{
 		{Name: "song", Channels: []Channel{
 			{Emoji: "🔊", Name: "lounge", Voice: true},
 		}},
-		{Name: "nest", Channels: []Channel{
+		{Name: "nest", Staff: true, Channels: []Channel{
 			{Emoji: "🦢", Name: "cygnet", Topic: "where the birds report on this server, and cygnet says when it drifts from its layout", Overwrites: []Overwrite{
 				{Role: Everyone, Deny: see},
 				{Role: "mod", Allow: see},
@@ -150,19 +154,28 @@ var flock = Layout{
 const risky = discord.PermissionEmbedLinks | discord.PermissionAttachFiles | discord.PermissionUseExternalEmojis |
 	discord.PermissionUseExternalStickers | discord.PermissionUseExternalSounds | discord.PermissionUseExternalApps
 
-// inside is a channel only the base role sees, whoever joined untraced left
-// in the lobby, where only the trusted bring anything in from outside.
+// inside is a channel only the base role sees: whoever joined untraced is
+// left in the lobby, and only the trusted bring anything in from outside.
+// cygnet and the birds see it too: a channel hidden from cygnet is one she
+// can't find again, and she would make it a second time.
 func inside(more ...Overwrite) []Overwrite {
-	return append([]Overwrite{{Role: Everyone, Deny: see | risky}, {Role: "weiß", Allow: see}, {Role: "vertraut", Allow: risky}}, more...)
+	return append([]Overwrite{
+		{Role: Everyone, Deny: see | risky},
+		{Role: "weiß", Allow: see},
+		{Role: "vertraut", Allow: risky},
+		{Role: Self, Allow: see},
+		{Role: Birds, Allow: see},
+	}, more...)
 }
 
-// weiss is weißcord: a closed salon for people who love Europe. Everyone
-// let in through cygnet is weiß, plain white; activity and bringing people
-// colour a member a little; a join cygnet can't trace sees only the lobby,
-// which points to the waitlist.
+// weiss is weißcord: a closed salon for people who love Europe, a few
+// rooms and one lively table. Everyone let in through cygnet is weiß,
+// plain white; activity and bringing people colour a member a little; a
+// join cygnet can't trace sees only the lobby, which points to the
+// waitlist.
 var weiss = Layout{
 	Name:     "weiss",
-	About:    "a closed salon: a lobby for whoever isn't let in yet, white for everyone who is, a little colour for the active and the generous, and outside links and media only for the trusted",
+	About:    "a closed salon: a lobby for whoever isn't let in yet, one lively general, white for everyone in, outside links and media for the trusted",
 	Reports:  "cygnet",
 	BotColor: 0x9AA3B5,
 	Base:     "weiß",
@@ -177,8 +190,8 @@ var weiss = Layout{
 		{Name: "vertraut"},
 	},
 	Categories: []Category{
-		{Name: "empfang", Channels: []Channel{
-			{Emoji: "📜", Name: "regeln", Topic: "wie dieser salon funktioniert", Overwrites: []Overwrite{
+		{Name: "welcome", Channels: []Channel{
+			{Emoji: "📜", Name: "rules", Topic: "how the salon works", Overwrites: []Overwrite{
 				{Role: Everyone, Deny: send},
 				{Role: "mod", Allow: send},
 			}},
@@ -187,27 +200,17 @@ var weiss = Layout{
 				{Role: "weiß", Deny: see},
 				{Role: "mod", Allow: see | send},
 			}},
-			{Emoji: "📣", Name: "ankündigungen", Topic: "news from the salon", Overwrites: []Overwrite{
-				{Role: Everyone, Deny: see | send},
-				{Role: "weiß", Allow: see},
-				{Role: "mod", Allow: see | send},
-				{Role: "skua", Allow: see | post},
-			}},
+			{Emoji: "📣", Name: "announcements", Topic: "news from the salon", Overwrites: inside(
+				Overwrite{Role: "mod", Allow: send},
+				Overwrite{Role: "skua", Allow: post},
+			)},
 		}},
 		{Name: "salon", Channels: []Channel{
-			{Emoji: "💬", Name: "allgemein", Overwrites: inside()},
-			{Emoji: "🍷", Name: "küche", Topic: "food, wine, what's on the table", Overwrites: inside()},
-			{Emoji: "🎼", Name: "kultur", Topic: "music, art, books, buildings", Overwrites: inside()},
-			{Emoji: "🗺", Name: "reisen", Topic: "where you've been and where to go", Overwrites: inside()},
-			{Emoji: "🗣", Name: "sprachen", Topic: "every language of the continent welcome", Overwrites: inside()},
+			{Emoji: "🥂", Name: "general", Topic: "the long table: everyone, everything, every language. what's said here is gone after five days", Overwrites: inside()},
+			{Emoji: "🎨", Name: "culture", Topic: "art, music, books, food, places", Overwrites: inside()},
+			{Emoji: "☕", Name: "kaffeehaus", Voice: true, Overwrites: inside()},
 		}},
-		{Name: "flüchtig", Channels: []Channel{
-			{Emoji: "🕯", Name: "flüstern", Topic: "messages here are gone after a week", Overwrites: inside()},
-		}},
-		{Name: "saal", Channels: []Channel{
-			{Emoji: "🔊", Name: "kaffeehaus", Voice: true, Overwrites: inside()},
-		}},
-		{Name: "nest", Channels: []Channel{
+		{Name: "nest", Staff: true, Channels: []Channel{
 			{Emoji: "🦢", Name: "cygnet", Topic: "where the birds report on this server, and cygnet says when it drifts from its layout", Overwrites: []Overwrite{
 				{Role: Everyone, Deny: see},
 				{Role: "mod", Allow: see},
@@ -246,6 +249,27 @@ func categoryName(name string, i, n int) string {
 		mark = "╰"
 	}
 	return mark + " " + name
+}
+
+// category is the i-th category's name on Discord. The ones members see
+// are drawn as one tree; a staff category stands outside it, behind the
+// archive's mark.
+func (l Layout) category(i int) string {
+	c := l.Categories[i]
+	if c.Staff {
+		return "┄ " + c.Name
+	}
+	at, n := 0, 0
+	for j, o := range l.Categories {
+		if o.Staff {
+			continue
+		}
+		if j < i {
+			at++
+		}
+		n++
+	}
+	return categoryName(c.Name, at, n)
 }
 
 // bare is a name without its decoration, whatever leads it that isn't a
