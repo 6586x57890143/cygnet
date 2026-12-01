@@ -2,6 +2,7 @@ package provision
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/6586x57890143/cygnet/internal/core/coretest"
+	"github.com/6586x57890143/cygnet/internal/guard"
 )
 
 func (g *guildFake) AddMemberRole(_, user, role snowflake.ID, _ ...rest.RequestOpt) error {
@@ -129,5 +131,60 @@ func TestPostPicker(t *testing.T) {
 	}
 	if _, err := pressOn(t, module(nil), g, postID+":flock", "5"); err == nil {
 		t.Fatal("flock has no picker to post")
+	}
+}
+
+// In a server that may show role icons, every country is made with its
+// flag, and nothing is left to do after. Before it may, the icons wait
+// rather than stand as drift, and come once it reaches level 2.
+func TestCountryIcons(t *testing.T) {
+	g := newGuild()
+	m := module(nil)
+	read := func() planned {
+		p, err := m.read(context.Background(), g, guild, self, weiss, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := read()
+	if !slices.Contains(p.waiting, "role icons wait for boost level 2; until then each emoji leads its role's name") {
+		t.Fatalf("waiting %v", p.waiting)
+	}
+	if _, err := apply(context.Background(), g, guard.New(), p.s, weiss, p.changes, func(int) {}); err != nil {
+		t.Fatal(err)
+	}
+	if again := read(); len(again.changes) != 0 {
+		t.Fatalf("icons that wait are drift:\n%s", lines(again.changes))
+	}
+	for _, r := range g.roles {
+		if r.Name == "germany" || (r.Name == "🇩🇪 germany") != (r.Emoji == nil && strings.HasSuffix(r.Name, "germany")) {
+			t.Fatalf("before level 2, germany is %q with icon %v", r.Name, r.Emoji)
+		}
+	}
+	g.icons = true
+	p = read()
+	icons := 0
+	for _, c := range p.changes {
+		if c.kind == roleUpdate && slices.Equal(c.fields, []string{"name", "icon"}) {
+			icons++
+		}
+		if c.kind == roleCreate || c.kind == remove {
+			t.Fatalf("reaching level 2 made or removed a role: %s", c.line())
+		}
+	}
+	if icons != len(countries.choices()) {
+		t.Fatalf("%d icon changes:\n%s", icons, lines(p.changes))
+	}
+	if _, err := apply(context.Background(), g, guard.New(), p.s, weiss, p.changes, func(int) {}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.roles {
+		if strings.HasSuffix(r.Name, "germany") && (r.Name != "germany" || r.Emoji == nil || *r.Emoji != "🇩🇪") {
+			t.Fatalf("at level 2, germany is %q with icon %v", r.Name, r.Emoji)
+		}
+	}
+	if again := read(); len(again.changes) != 0 {
+		t.Fatalf("left after icons:\n%s", lines(again.changes))
 	}
 }

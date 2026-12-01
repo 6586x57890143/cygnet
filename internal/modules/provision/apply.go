@@ -80,14 +80,19 @@ func (c change) do(guild snowflake.ID, w Writes, opts []rest.RequestOpt, l Layou
 	switch c.kind {
 	case roleCreate:
 		perms := c.role.Perms
-		r, err := w.CreateRole(guild, discord.RoleCreate{Name: c.role.Name, Permissions: &perms, Color: c.role.Color, Hoist: c.role.Hoist}, opts...)
+		r, err := w.CreateRole(guild, discord.RoleCreate{Name: c.role.Name, Permissions: &perms, Color: c.role.Color, Hoist: c.role.Hoist, Emoji: c.role.Emoji}, opts...)
 		if err == nil {
 			roles[c.role.Name] = r.ID
 		}
 		return err
 	case roleUpdate:
 		perms, color, hoist := c.role.Perms, c.role.Color, c.role.Hoist
-		_, err := w.UpdateRole(guild, c.id, discord.RoleUpdate{Permissions: &perms, Color: &color, Hoist: &hoist}, opts...)
+		name := c.role.Name
+		u := discord.RoleUpdate{Name: &name, Permissions: &perms, Color: &color, Hoist: &hoist}
+		if c.role.Emoji != "" {
+			u.Emoji = &c.role.Emoji
+		}
+		_, err := w.UpdateRole(guild, c.id, u, opts...)
 		return err
 	case roleOrder:
 		return order(guild, w, opts, l)

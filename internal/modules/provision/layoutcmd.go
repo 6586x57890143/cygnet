@@ -97,6 +97,13 @@ func (m *Module) read(ctx context.Context, r rest.Rest, guild, self snowflake.ID
 			}
 		}
 	}
+	if l.icons() {
+		g, err := r.GetGuild(guild, false, opts)
+		if err != nil {
+			return planned{}, err
+		}
+		s.icons = slices.Contains(g.Features, discord.GuildFeatureRoleIcons)
+	}
 	if fresh {
 		g, err := r.GetGuild(guild, false, opts)
 		if err != nil {

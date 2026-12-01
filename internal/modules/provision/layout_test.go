@@ -60,7 +60,9 @@ type guildFake struct {
 	// members is who else is here, by their roles: the birds.
 	members map[snowflake.ID][]snowflake.ID
 	// community is whether it's one, and onboarding what it has.
-	community  bool
+	community bool
+	// icons is whether it may give roles icons.
+	icons      bool
 	onboarding discord.GuildOnboarding
 }
 
@@ -176,6 +178,9 @@ func (g *guildFake) CreateRole(_ snowflake.ID, c discord.RoleCreate, _ ...rest.R
 		}
 	}
 	r := discord.Role{ID: g.next, Name: c.Name, Permissions: *c.Permissions, Color: c.Color, Hoist: c.Hoist, Position: 1}
+	if c.Emoji != "" {
+		r.Emoji = &c.Emoji
+	}
 	g.roles = append(g.roles, r)
 	g.writes = append(g.writes, "create role "+c.Name)
 	return &r, nil
@@ -184,6 +189,12 @@ func (g *guildFake) CreateRole(_ snowflake.ID, c discord.RoleCreate, _ ...rest.R
 func (g *guildFake) UpdateRole(_, id snowflake.ID, u discord.RoleUpdate, _ ...rest.RequestOpt) (*discord.Role, error) {
 	for i, r := range g.roles {
 		if r.ID == id {
+			if u.Emoji != nil {
+				g.roles[i].Emoji = u.Emoji
+			}
+			if u.Name != nil {
+				g.roles[i].Name = *u.Name
+			}
 			if u.Color != nil {
 				g.roles[i].Color = *u.Color
 			}
@@ -293,6 +304,9 @@ func (g *guildFake) GetGuild(snowflake.ID, bool, ...rest.RequestOpt) (*discord.R
 	out := &discord.RestGuild{}
 	if g.community {
 		out.Features = []discord.GuildFeature{discord.GuildFeatureCommunity}
+	}
+	if g.icons {
+		out.Features = append(out.Features, discord.GuildFeatureRoleIcons)
 	}
 	if g.rules != 0 {
 		out.RulesChannelID = &g.rules
