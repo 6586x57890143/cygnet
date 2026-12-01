@@ -129,6 +129,20 @@ func (m *Module) again(ctx context.Context, e *events.ComponentInteractionCreate
 	return nil
 }
 
+// Base is the role, by name, a join cygnet traces into guild is given: the
+// base of the layout she keeps there, or "" for none.
+func (m *Module) Base(guild snowflake.ID) string {
+	v, ok := m.kept.Load(guild)
+	if !ok {
+		return ""
+	}
+	l, ok := layout(v.(Kept).Layout)
+	if !ok {
+		return ""
+	}
+	return l.Base
+}
+
 // Rest is what the card reads from Discord.
 type Rest interface {
 	GetRoles(guildID snowflake.ID, opts ...rest.RequestOpt) ([]discord.Role, error)

@@ -34,6 +34,7 @@ type memory struct {
 	tree    map[snowflake.ID][]store.Join
 	arrived []string
 	left    []string
+	waved   []string // who a launch's wave let in, "guild/user"
 }
 
 func (s *memory) counted(guild, owner snowflake.ID, now time.Time) int {
@@ -143,6 +144,21 @@ func (s *memory) Arrive(_ context.Context, guild, user snowflake.ID, at time.Tim
 	return 0, nil
 }
 
+// Traced is whether user arrived in guild by a code, or by a wave (waved).
+func (s *memory) Traced(_ context.Context, guild, user snowflake.ID) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slices.Contains(s.waved, fmt.Sprint(guild, "/", user)) {
+		return true, s.fail
+	}
+	for _, c := range s.codes {
+		if c.Guild == guild && c.SpentBy == user && !c.Arrived.IsZero() {
+			return true, s.fail
+		}
+	}
+	return false, s.fail
+}
+
 func (s *memory) Leave(_ context.Context, guild, user snowflake.ID, _ time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -194,6 +210,19 @@ type fleet struct {
 	invites []discord.InviteCreate
 	on      []snowflake.ID // the channel each invite opened on
 	texts   []discord.GuildChannel
+	roles   []discord.Role
+	given   []string // roles given, "guild/user/role"
+}
+
+func (f *fleet) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
+	return f.roles, nil
+}
+
+func (f *fleet) AddMemberRole(guild, user, role snowflake.ID, _ ...rest.RequestOpt) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.given = append(f.given, fmt.Sprint(guild, "/", user, "/", role))
+	return nil
 }
 
 func (f *fleet) Guilds() []discord.Guild { return f.guilds }
