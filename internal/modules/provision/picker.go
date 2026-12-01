@@ -51,11 +51,12 @@ func (p *Picker) choices() []Choice {
 	return out
 }
 
-// roles is the picker's choices as the layout's roles.
+// roles is the picker's choices as the layout's roles, each with its
+// choice's emoji for an icon.
 func (p *Picker) roles() []Role {
 	var out []Role
 	for _, c := range p.choices() {
-		out = append(out, Role{Name: c.Role})
+		out = append(out, Role{Name: c.Role, Emoji: c.Emoji})
 	}
 	return out
 }
@@ -107,7 +108,8 @@ func (m *Module) choosePressed(ctx context.Context, e *events.ComponentInteracti
 	ids := map[string]snowflake.ID{}
 	for _, c := range l.Picker.choices() {
 		for _, role := range roles {
-			if strings.EqualFold(role.Name, c.Role) {
+			// The flag leads the name until the server may show icons.
+			if strings.EqualFold(bare(role.Name), c.Role) {
 				ids[c.Role] = role.ID
 			}
 		}

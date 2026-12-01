@@ -38,6 +38,19 @@ type Role struct {
 	Color int
 	Perms discord.Permissions
 	Hoist bool
+	// Emoji is the role's icon, a standard emoji, or "" for none. Discord
+	// shows role icons only in a server boosted to level 2.
+	Emoji string
+}
+
+// icons is whether any of l's roles has an icon.
+func (l Layout) icons() bool {
+	for _, r := range l.Roles {
+		if r.Emoji != "" {
+			return true
+		}
+	}
+	return false
 }
 
 type Category struct {
