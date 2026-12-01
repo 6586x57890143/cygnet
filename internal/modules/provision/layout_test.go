@@ -945,3 +945,30 @@ func TestStaffCategoryOutsideTree(t *testing.T) {
 		t.Fatalf("categories %v", got)
 	}
 }
+
+// In #selfies only the trusted post; everyone in sees it and answers in a
+// thread. The tiers above weiß sort the member list.
+func TestWeissSelfiesAndTiers(t *testing.T) {
+	var ows []Overwrite
+	for _, ch := range weiss.Categories[1].Channels {
+		if ch.Name == "selfies" {
+			ows = ch.Overwrites
+		}
+	}
+	allow, deny := map[string]discord.Permissions{}, map[string]discord.Permissions{}
+	for _, o := range ows {
+		allow[o.Role], deny[o.Role] = o.Allow, o.Deny
+	}
+	if deny[Everyone]&(discord.PermissionSendMessages|see|discord.PermissionAttachFiles) != discord.PermissionSendMessages|see|discord.PermissionAttachFiles || deny[Everyone]&discord.PermissionSendMessagesInThreads != 0 || allow["weiß"] != see ||
+		allow["vertraut"]&(discord.PermissionSendMessages|discord.PermissionAttachFiles) != discord.PermissionSendMessages|discord.PermissionAttachFiles {
+		t.Fatalf("selfies %+v", ows)
+	}
+	for _, r := range weiss.Roles {
+		if r.Name == "weiß" {
+			break
+		}
+		if !r.Hoist {
+			t.Fatalf("%s isn't shown apart", r.Name)
+		}
+	}
+}
