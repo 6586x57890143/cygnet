@@ -20,7 +20,7 @@ function fitter(c, x, set) {
 // cygnet.lol's moving parts. Each is an extra: every page works without
 // this file, and with reduced motion nothing here moves.
 import { frame, model, ramp } from "./swan.js";
-import { LEVELS, buffers, render, scene } from "./meadow.js";
+import { buffers, render, scene, step, sway } from "./meadow.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -591,9 +591,8 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 })();
 
 // The meadow: weißcord's scene from meadow.js, the Seiser Alm as points,
-// filling the page behind the card in one blue on white (white on blue when
-// dark). Each frame is rendered into cells, then drawn a row at a time, one
-// string per shade, so the canvas changes colour a few times a row rather
+// filling the page behind the card in the photo's own colours. Each frame
+// is rendered into cells, then drawn a row at a time, one string per colour, so the canvas changes colour a few times a row rather
 // than for every character. The pointer leans the view a little and parts
 // the grass under it. The still frame stays until the first live one.
 (() => {
@@ -604,18 +603,26 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const root = document.documentElement;
   let w = 0, h = 0, cw = 6, ch = 10, b = null, sc = null, bin = null, colors = [], light = true;
   const fit = fitter(c, x, (a, bb) => ((w = a), (h = bb)));
-  const mix = (a, bb, t) => `rgb(${a.map((v, i) => Math.round(v + (bb[i] - v) * t)).join(",")})`;
+  const css = (c) => `rgb(${c.map((v) => Math.round(Math.min(255, Math.max(0, v)))).join(",")})`;
   const dark = () => (root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
-  // One blue, in LEVELS shades from the faintest mark to the deepest, and
-  // the flowers a shade brighter than the deepest.
+  // The blades' greens, faint to bright, and the flowers': edelweiss,
+  // gentian, alpine rose, arnica. On paper each is deep enough to read.
+  const own = {
+    light: [[96, 138, 62], [72, 142, 44], [56, 152, 32], [38, 164, 22], [150, 152, 146], [28, 72, 206], [206, 40, 96], [224, 150, 0]],
+    dark: [[64, 104, 54], [94, 156, 62], [126, 196, 72], [166, 228, 92], [252, 252, 244], [96, 146, 255], [255, 112, 152], [255, 204, 64]],
+  };
+  // paint sets every key's colour: the photo's palette as it is on a dark
+  // page, and on paper with its lightest colours held down so the snow is a
+  // pale blue-grey you can see rather than white on white.
   function paint() {
     light = !dark();
-    colors = [];
-    for (let i = 0; i < LEVELS; i++) {
-      const t = i / (LEVELS - 1);
-      colors.push(light ? mix([178, 196, 236], [18, 40, 112], t ** 0.85) : mix([40, 58, 104], [240, 244, 255], t ** 0.9));
-    }
-    colors.push(light ? "rgb(30,72,196)" : "rgb(255,255,255)");
+    colors = sc.palette.map((c) => {
+      if (!light) return css(c.map((v) => v * 1.06));
+      const l = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+      const k = l > 0.6 ? 0.6 / l : 1;
+      return css([c[0] * k * 0.92, c[1] * k * 0.95, c[2] * k]);
+    });
+    for (const c of own[light ? "light" : "dark"]) colors.push(css(c));
   }
   function size() {
     fit();
@@ -632,17 +639,23 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     // ponytail: the blade count is set once, from the first size; a phone
     // turned to landscape keeps its count.
     sc ??= scene(bin, Math.round(Math.min(4000, Math.max(1500, cols * rows * 0.1))));
+    if (stamp.length !== sc.keys) stamp = new Int32Array(sc.keys);
     paint();
   }
   let keyOf = new Int32Array(0), line = new Uint16Array(0);
-  const stamp = new Int32Array(LEVELS + 1);
+  let stamp = new Int32Array(0);
   let stamped = 0;
-  let lean = [0, 0], aim = [0, 0], hand = null;
+  let lean = [0, 0], aim = [0, 0], hand = null, sim = null;
   function draw(t) {
     lean = [lean[0] + (aim[0] - lean[0]) * 0.06, lean[1] + (aim[1] - lean[1]) * 0.06];
-    render(sc, b, t, { aspect: cw / ch, light, lean, hand });
+    // The grass is springs: moved on to now, then drawn where they are.
+    if (!still) {
+      sim ??= sway(sc, t);
+      step(sc, sim, t);
+    }
+    render(sc, b, t, { aspect: cw / ch, light, lean, hand, sim });
     x.clearRect(0, 0, w, h);
-    const { cols, rows, glyph, level } = b;
+    const { cols, rows, glyph, key } = b;
     const present = [];
     for (let r = 0; r < rows; r++) {
       stamped++;
@@ -653,7 +666,7 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
           keyOf[i] = -1;
           continue;
         }
-        const k = level[o + i];
+        const k = key[o + i];
         keyOf[i] = k;
         if (stamp[k] !== stamped) {
           stamp[k] = stamped;
@@ -680,8 +693,9 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   }, { passive: true });
   addEventListener("pointerleave", () => ((aim = [0, 0]), (hand = null)));
   addEventListener("resize", () => sc && size());
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
-  new MutationObserver(paint).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  const repaint = () => sc && paint();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
+  new MutationObserver(repaint).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
   const start = () => {
     size();
     if (still) {

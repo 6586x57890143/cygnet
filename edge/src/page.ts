@@ -99,9 +99,10 @@ export function still(t: number): string {
   return s;
 }
 
-// scenes is the launches whose page isn't the swan's, by the launch's name.
-// The art is the Worker's, so which launch gets which lives here.
-const scenes: Record<string, "meadow"> = { weisscord: "meadow" };
+// scenes is the launches whose page isn't the swan's, by the launch's name,
+// and the servers', by guild, for the pages their members' links lead to.
+// The art is the Worker's, so which gets which lives here.
+const scenes: Record<string, "meadow"> = { weisscord: "meadow", "1577365685829500983": "meadow" };
 
 const widget = (sitekey: string) =>
   `<div class="cf-turnstile" data-sitekey="${esc(sitekey)}" data-theme="auto" data-size="flexible" data-appearance="interaction-only"></div>`;
@@ -279,7 +280,7 @@ export function page(l: Launch, total: number, view: View, sitekey: string, icon
       <a class="again" href="/${esc(l.name)}">go back</a>`;
       break;
   }
-  const scene = scenes[l.name];
+  const scene = scenes[l.name] ?? (l.guild ? scenes[l.guild] : undefined);
   // The meadow's card carries no copy of its own: the name, the way in and
   // the fine print, and the picture says the rest.
   const kicker =
@@ -306,15 +307,15 @@ ${refresh}
 <meta property="og:description" content="${esc(l.line.replaceAll("\n", " "))}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="cygnet.lol">
-<meta property="og:image" content="https://cygnet.lol/art/og.gif?v=3">
+<meta property="og:image" content="https://cygnet.lol/art/${scene === "meadow" ? "meadow-og.gif?v=1" : "og.gif?v=3"}">
 <meta property="og:image:type" content="image/gif">
 <meta property="og:image:width" content="800">
 <meta property="og:image:height" content="420">
-<meta property="og:image:alt" content="an ASCII swan on the water at night, beside the name cygnet">
+<meta property="og:image:alt" content="${scene === "meadow" ? "an alpine meadow in the wind under snowy peaks, drawn in characters, beside the name" : "an ASCII swan on the water at night, beside the name cygnet"}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/art/cygnet.png">
 <link rel="preload" href="/fonts/cascadia-mono.woff2" as="font" type="font/woff2" crossorigin>${scene === "meadow" ? `
-<link rel="preload" href="/fonts/cormorant-garamond.woff2" as="font" type="font/woff2" crossorigin>` : ""}
+<link rel="preload" href="/fonts/unifraktur-maguntia.woff2" as="font" type="font/woff2" crossorigin>` : ""}
 <link rel="stylesheet" href="/app.css">
 <script src="/theme.js"></script>
 </head>
