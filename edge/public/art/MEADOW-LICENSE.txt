@@ -1,0 +1,11 @@
+meadow.bin, and the still frame drawn from it (src/meadow-still.ts), are
+points derived from "Seiser Alm 06" by H. Zell, published on Wikimedia
+Commons under the Creative Commons Attribution-ShareAlike 3.0 Unported
+licence:
+
+  https://commons.wikimedia.org/wiki/File:Seiser_Alm_06.jpg
+  https://creativecommons.org/licenses/by-sa/3.0/
+
+Changes: averaged down to a grid of points, the buildings painted out, each
+point classed and its tone remapped (tools/meadowbake). The derived points
+are shared under the same licence. The rest of this repository is not.

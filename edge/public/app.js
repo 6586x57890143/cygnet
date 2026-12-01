@@ -20,6 +20,7 @@ function fitter(c, x, set) {
 // cygnet.lol's moving parts. Each is an extra: every page works without
 // this file, and with reduced motion nothing here moves.
 import { frame, model, ramp } from "./swan.js";
+import { LEVELS, buffers, render, scene } from "./meadow.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -587,6 +588,123 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!still) requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+})();
+
+// The meadow: weißcord's scene from meadow.js, the Seiser Alm as points,
+// filling the page behind the card in one blue on white (white on blue when
+// dark). Each frame is rendered into cells, then drawn a row at a time, one
+// string per shade, so the canvas changes colour a few times a row rather
+// than for every character. The pointer leans the view a little and parts
+// the grass under it. The still frame stays until the first live one.
+(() => {
+  const c = document.querySelector("canvas.meadow");
+  if (!c) return;
+  const hero = c.parentElement;
+  const x = c.getContext("2d");
+  const root = document.documentElement;
+  let w = 0, h = 0, cw = 6, ch = 10, b = null, sc = null, bin = null, colors = [], light = true;
+  const fit = fitter(c, x, (a, bb) => ((w = a), (h = bb)));
+  const mix = (a, bb, t) => `rgb(${a.map((v, i) => Math.round(v + (bb[i] - v) * t)).join(",")})`;
+  const dark = () => (root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+  // One blue, in LEVELS shades from the faintest mark to the deepest, and
+  // the flowers a shade brighter than the deepest.
+  function paint() {
+    light = !dark();
+    colors = [];
+    for (let i = 0; i < LEVELS; i++) {
+      const t = i / (LEVELS - 1);
+      colors.push(light ? mix([178, 196, 236], [18, 40, 112], t ** 0.85) : mix([40, 58, 104], [240, 244, 255], t ** 0.9));
+    }
+    colors.push(light ? "rgb(30,72,196)" : "rgb(255,255,255)");
+  }
+  function size() {
+    fit();
+    ch = w < 600 ? 8 : w < 1500 ? 10 : 11;
+    x.font = `${ch}px "Cygnet Mono", ui-monospace, Menlo, Consolas, monospace`;
+    x.textBaseline = "top";
+    cw = x.measureText("M").width;
+    const cols = Math.ceil(w / cw), rows = Math.ceil(h / ch);
+    if (!b || b.cols !== cols || b.rows !== rows) {
+      b = buffers(cols, rows);
+      keyOf = new Int32Array(cols);
+      line = new Uint16Array(cols);
+    }
+    // ponytail: the blade count is set once, from the first size; a phone
+    // turned to landscape keeps its count.
+    sc ??= scene(bin, Math.round(Math.min(4000, Math.max(1500, cols * rows * 0.1))));
+    paint();
+  }
+  let keyOf = new Int32Array(0), line = new Uint16Array(0);
+  const stamp = new Int32Array(LEVELS + 1);
+  let stamped = 0;
+  let lean = [0, 0], aim = [0, 0], hand = null;
+  function draw(t) {
+    lean = [lean[0] + (aim[0] - lean[0]) * 0.06, lean[1] + (aim[1] - lean[1]) * 0.06];
+    render(sc, b, t, { aspect: cw / ch, light, lean, hand });
+    x.clearRect(0, 0, w, h);
+    const { cols, rows, glyph, level } = b;
+    const present = [];
+    for (let r = 0; r < rows; r++) {
+      stamped++;
+      present.length = 0;
+      const o = r * cols;
+      for (let i = 0; i < cols; i++) {
+        if (glyph[o + i] === 32) {
+          keyOf[i] = -1;
+          continue;
+        }
+        const k = level[o + i];
+        keyOf[i] = k;
+        if (stamp[k] !== stamped) {
+          stamp[k] = stamped;
+          present.push(k);
+        }
+      }
+      for (const k of present) {
+        line.fill(32);
+        let last = 0;
+        for (let i = 0; i < cols; i++) {
+          if (keyOf[i] === k) {
+            line[i] = glyph[o + i];
+            last = i;
+          }
+        }
+        x.fillStyle = colors[k];
+        x.fillText(String.fromCharCode.apply(null, line.subarray(0, last + 1)), 0, r * ch);
+      }
+    }
+  }
+  addEventListener("pointermove", (e) => {
+    aim = [(e.clientX / w) * 2 - 1, (e.clientY / h) * 2 - 1];
+    hand = e.target.closest?.(".card, .privacy, button") ? null : [e.clientX / cw, e.clientY / ch];
+  }, { passive: true });
+  addEventListener("pointerleave", () => ((aim = [0, 0]), (hand = null)));
+  addEventListener("resize", () => sc && size());
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
+  new MutationObserver(paint).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  const start = () => {
+    size();
+    if (still) {
+      draw(2.6);
+      hero.classList.add("live");
+      return;
+    }
+    let last = 0;
+    const t0 = performance.now() / 1000 - 2.6;
+    const loop = (now) => {
+      if (!document.hidden && now - last > 33) {
+        last = now;
+        draw(now / 1000 - t0);
+        hero.classList.add("live");
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  };
+  Promise.all([fetch("/art/meadow.bin").then((r) => r.arrayBuffer()), document.fonts.load(`10px "Cygnet Mono"`).catch(() => {})]).then(([a]) => {
+    bin = a;
+    start();
+  });
 })();
 
 // The theme toggle: dark or light, whichever isn't showing, kept here for
