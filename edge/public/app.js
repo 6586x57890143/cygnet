@@ -608,26 +608,34 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The blades' greens, faint to bright, and the flowers': edelweiss,
   // gentian, alpine rose, arnica. On paper each is deep enough to read.
   const own = {
-    light: [[96, 138, 62], [72, 142, 44], [56, 152, 32], [38, 164, 22], [150, 152, 146], [28, 72, 206], [206, 40, 96], [224, 150, 0]],
+    light: [[50, 96, 38], [40, 106, 28], [30, 118, 20], [20, 132, 12], [96, 104, 124], [24, 62, 196], [196, 28, 84], [204, 128, 0]],
     dark: [[64, 104, 54], [94, 156, 62], [126, 196, 72], [166, 228, 92], [252, 252, 244], [96, 146, 255], [255, 112, 152], [255, 204, 64]],
   };
   // paint sets every key's colour: the photo's palette as it is on a dark
-  // page, and on paper with its lightest colours held down so the snow is a
-  // pale blue-grey you can see rather than white on white.
+  // page. On paper every colour is printed deeper and a little more
+  // saturated, so the marks hold against the white, and the snow becomes
+  // the cool blue-grey of a shadowed engraving rather than white on white.
   function paint() {
     light = !dark();
     colors = sc.palette.map((c) => {
       if (!light) return css(c.map((v) => v * 1.06));
-      const l = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
-      const k = l > 0.6 ? 0.6 / l : 1;
-      return css([c[0] * k * 0.92, c[1] * k * 0.95, c[2] * k]);
+      const lum = (x) => (0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]) / 255;
+      const grey = (c[0] + c[1] + c[2]) / 3;
+      const spread = Math.max(...c) - Math.min(...c);
+      let x = c.map((v) => grey + (v - grey) * 1.4);
+      if (lum(c) > 0.7 && spread < 40) x = [104, 128, 178];
+      const l = lum(x);
+      const k = l > 0.4 ? 0.4 / l : 1;
+      return css(x.map((v) => v * k));
     });
     for (const c of own[light ? "light" : "dark"]) colors.push(css(c));
+    if (b) x.font = `${light ? 700 : 400} ${ch}px "Cygnet Mono", ui-monospace, Menlo, Consolas, monospace`;
   }
   function size() {
     fit();
     ch = w < 600 ? 8 : w < 1500 ? 10 : 11;
-    x.font = `${ch}px "Cygnet Mono", ui-monospace, Menlo, Consolas, monospace`;
+    // On paper the marks are cut heavy, so the colour has body to show.
+    x.font = `${dark() ? 400 : 700} ${ch}px "Cygnet Mono", ui-monospace, Menlo, Consolas, monospace`;
     x.textBaseline = "top";
     cw = x.measureText("M").width;
     const cols = Math.ceil(w / cw), rows = Math.ceil(h / ch);

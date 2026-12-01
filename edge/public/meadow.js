@@ -246,9 +246,10 @@ export function render(sc, b, t, { aspect = 0.6, light = true, lean = [0, 0], ha
       if (!light) d = 1 - d;
       // On paper the sky is a field of marks in its blue, and the snow and
       // clouds are lighter marks in their white, so both show.
-      else if (kind[i] === SKY) d = 0.55 + 0.2 * (1 - v / 0.6) + (d - 0.3) * 0.25;
+      else if (kind[i] === SKY) d = 0.68 + 0.22 * (1 - v / 0.6) + (d - 0.3) * 0.2;
       else if (kind[i] === WHITE) d = 0.3 + d * 0.5;
-      else if (kind[i] === ROCK) d = Math.min(1, 0.15 + d * 1.3);
+      else if (kind[i] === ROCK) d = Math.min(1, 0.2 + d * 1.3);
+      else d = 0.25 + d * 0.75;
       // A little grain, so a flat field breaks into marks.
       const lv = clamp(Math.floor(d * (LEVELS - 0.01) + grain[i]), 0, LEVELS - 1);
       if (lv === 0) continue;
