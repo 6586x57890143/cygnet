@@ -7,6 +7,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/6586x57890143/cygnet/internal/brand"
@@ -21,6 +22,8 @@ const (
 	modeID   = homeID + ":mode"
 	forgetID = homeID + ":forget"
 	pickID   = homeID + ":layout"
+	// postID posts a layout's picker card: "provision:post:<layout>".
+	postID = homeID + ":post"
 )
 
 // what is what cygnet does in each mode when the server drifts.
@@ -49,6 +52,17 @@ func (m *Module) home(ctx context.Context, e *events.ComponentInteractionCreate)
 	}
 	guild := *e.GuildID()
 	note, pick := "", ""
+	if name, ok := strings.CutPrefix(e.Data.CustomID(), postID+":"); ok {
+		l, ok := layout(name)
+		if !ok || l.Picker == nil {
+			return core.Tell("that layout has no picker in this build of cygnet")
+		}
+		channels, err := e.Client().Rest.GetGuildChannels(guild, rest.WithCtx(ctx))
+		if err != nil {
+			return err
+		}
+		note, pick = m.postPicker(ctx, e.Client().Rest, guild, channels, l), name
+	}
 	switch e.Data.CustomID() {
 	case pickID:
 		v := e.StringSelectMenuInteractionData().Values
@@ -130,6 +144,9 @@ func (m *Module) panel(guild snowflake.ID, note string, pick ...string) discord.
 	)
 	if len(k.Leave) > 0 {
 		buttons = buttons.AddComponents(discord.NewSecondaryButton("forget them", forgetID))
+	}
+	if l.Picker != nil {
+		buttons = buttons.AddComponents(discord.NewSecondaryButton("post "+l.Picker.Title, postID+":"+l.Name))
 	}
 	extra := []discord.ContainerSubComponent{discord.NewSeparator(discord.SeparatorSpacingSizeSmall), buttons}
 	if len(layouts) > 1 {
