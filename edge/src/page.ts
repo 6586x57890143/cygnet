@@ -302,9 +302,14 @@ export function page(l: Launch, total: number, view: View, sitekey: string, icon
 <meta name="theme-color" content="#f2efe8" media="(prefers-color-scheme: light)">
 ${refresh}
 <title>${esc(l.title ?? l.name)}</title>
-<meta name="description" content="${esc(l.line.replaceAll("\n", " "))}">
+${
+  // The meadow's unfurl is the picture and its mark alone: no line under it.
+  scene === "meadow"
+    ? `<meta property="og:title" content="wßc">`
+    : `<meta name="description" content="${esc(l.line.replaceAll("\n", " "))}">
 <meta property="og:title" content="${esc(l.title ?? l.name)}">
-<meta property="og:description" content="${esc(l.line.replaceAll("\n", " "))}">
+<meta property="og:description" content="${esc(l.line.replaceAll("\n", " "))}">`
+}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="cygnet.lol">
 <meta property="og:image" content="https://cygnet.lol/art/${scene === "meadow" ? "meadow-og.gif?v=1" : "og.gif?v=3"}">
