@@ -621,6 +621,9 @@ func pressOn(t *testing.T, m *Module, g *guildFake, customID, user string) (*[]d
 	if strings.HasPrefix(customID, grantID) {
 		return &got, m.grantPressed(context.Background(), e)
 	}
+	if strings.HasPrefix(customID, openID) {
+		return &got, m.openPressed(context.Background(), e)
+	}
 	if strings.HasPrefix(customID, homeID+":") || customID == homeID {
 		return &got, m.home(context.Background(), e)
 	}
