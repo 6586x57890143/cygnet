@@ -30,6 +30,10 @@ type fakeRest struct {
 	members  map[snowflake.ID][]snowflake.ID
 }
 
+func (f *fakeRest) GetGuildChannels(snowflake.ID, ...rest.RequestOpt) ([]discord.GuildChannel, error) {
+	return nil, nil
+}
+
 func (f *fakeRest) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
 	return f.roles, f.rolesErr
 }

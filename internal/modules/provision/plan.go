@@ -146,7 +146,7 @@ func plan(l Layout, s state) (changes []change, waiting []string) {
 				}
 				id, exists := s.target(o.Role)
 				if exists {
-					if cur, ok := have.PermissionOverwrites().Role(id); ok && cur.Allow == o.Allow && cur.Deny == o.Deny {
+					if cur, ok := have.PermissionOverwrites().Role(id); ok && (cur.Allow == o.Allow && cur.Deny == o.Deny || s.granted(o, cur.Allow, cur.Deny)) {
 						continue
 					}
 				}
@@ -305,6 +305,18 @@ func (s state) birdRole(name string) (snowflake.ID, bool) {
 		}
 	}
 	return 0, false
+}
+
+// granted is whether a bird's overwrite of allow and deny is the layout's
+// o and more: it allows at least what o allows, and denies only what o
+// denies but cygnet has since granted. A refusal's grant and the fleet
+// card's add to a bird's overwrite, and the layout keeps what they added
+// rather than taking it back.
+func (s state) granted(o Overwrite, allow, deny discord.Permissions) bool {
+	if _, bird := s.birds[o.Role]; !bird {
+		return false
+	}
+	return allow&o.Allow == o.Allow && deny&^o.Deny == 0 && (o.Deny&^deny)&^allow == 0
 }
 
 // target is the role an overwrite names, if it exists yet.
