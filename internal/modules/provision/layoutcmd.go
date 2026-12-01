@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
@@ -486,27 +487,70 @@ func (p planned) confirm(how string) discord.ContainerComponent {
 		))
 }
 
+// room is how much of a card the diff may take. Discord refuses a text
+// block over 4000 characters, and the card's head, the layout's about and
+// the notes below the diff need the rest.
+const room = 3300
+
 // diff is the changes as a diff block, then who may post where spelled
 // out: new channels' overwrites and the ones changed on channels already
-// here.
+// here. Channels whose overwrite reads the same share one line, and
+// whatever doesn't fit in room is counted rather than cut off mid-line.
 func (p planned) diff() string {
-	var b strings.Builder
-	b.WriteString("```diff\n")
+	var lines []string
 	for _, c := range p.changes {
 		if c.blocked == "" {
-			b.WriteString(c.line() + "\n")
+			lines = append(lines, c.line())
 		}
 	}
-	b.WriteString("```")
+	// Who may post where: each overwrite's words once, with every channel
+	// that has them, in the order they first come.
+	var said []string
+	chans := map[string][]string{}
+	add := func(ch, says string) {
+		if _, ok := chans[says]; !ok {
+			said = append(said, says)
+		}
+		chans[says] = append(chans[says], "#"+ch)
+	}
 	for _, c := range p.changes {
 		switch c.kind {
 		case channelCreate:
 			for _, o := range c.channel.Overwrites {
-				b.WriteString("\n-# #" + c.channel.Name + ": " + o.says())
+				add(c.channel.Name, o.says())
 			}
 		case overwriteSet:
-			b.WriteString("\n-# #" + c.channel.Name + ": " + c.ow.says())
+			add(c.channel.Name, c.ow.says())
 		}
+	}
+	var notes []string
+	for _, s := range said {
+		notes = append(notes, "-# "+strings.Join(chans[s], " ")+": "+s)
+	}
+
+	var b strings.Builder
+	used := 0
+	fits := func(s string) bool { return used+utf8.RuneCountInString(s)+1 <= room }
+	b.WriteString("```diff\n")
+	used += 12
+	for i, l := range lines {
+		if !fits(l) {
+			more := fmt.Sprintf("+ %d more", len(lines)-i)
+			b.WriteString(more + "\n")
+			used += utf8.RuneCountInString(more) + 1
+			break
+		}
+		b.WriteString(l + "\n")
+		used += utf8.RuneCountInString(l) + 1
+	}
+	b.WriteString("```")
+	for i, n := range notes {
+		if !fits(n) {
+			fmt.Fprintf(&b, "\n-# and %s not shown", count(len(notes)-i, "more permission line"))
+			break
+		}
+		b.WriteString("\n" + n)
+		used += utf8.RuneCountInString(n) + 1
 	}
 	return b.String()
 }

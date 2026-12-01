@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
@@ -476,7 +478,7 @@ func TestPreview(t *testing.T) {
 	card := p.preview("")
 	text := coretest.Text("", []discord.LayoutComponent{card})
 	for _, want := range []string{"**provision** · flock", "▸ 14 changes to make it match", "```diff\n+ role  mod", "+ text  #🦢│cygnet\n```",
-		"-# #rules: @everyone can't send messages", "-# #announcements: skua can send messages, embed links, attach files"} {
+		"-# #rules #announcements: @everyone can't send messages", "-# #announcements: skua can send messages, embed links, attach files"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("preview lacks %q:\n%s", want, text)
 		}
@@ -859,5 +861,40 @@ func TestWeissTrust(t *testing.T) {
 	}
 	if everyone&risky != risky || trusted != risky {
 		t.Fatalf("#%s denies %d, trusts %d", ch.Name, everyone, trusted)
+	}
+}
+
+// weiss on an empty server is a long plan; its preview still fits in one of
+// Discord's text blocks, and channels that share an overwrite share a line.
+func TestWeissPreviewFits(t *testing.T) {
+	g := newGuild()
+	p, err := module(nil).read(context.Background(), g, guild, self, weiss, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fresh := range []bool{false, true} {
+		if fresh {
+			p, _ = module(nil).read(context.Background(), g, guild, self, weiss, true)
+		}
+		card := p.preview("")
+		text := card.Components[0].(discord.TextDisplayComponent).Content
+		if n := utf8.RuneCountInString(text); n > 4000 {
+			t.Fatalf("preview is %d characters", n)
+		}
+		if !strings.Contains(text, "#allgemein #küche #kultur") {
+			t.Fatalf("shared overwrites aren't grouped:\n%s", text)
+		}
+	}
+}
+
+// A plan too long for its card says how much it left out.
+func TestDiffCountsWhatDoesntFit(t *testing.T) {
+	var p planned
+	for i := range 400 {
+		p.changes = append(p.changes, change{kind: channelCreate, channel: Channel{Name: fmt.Sprintf("room%03d", i), Overwrites: []Overwrite{{Role: Everyone, Deny: see | risky}}}})
+	}
+	d := p.diff()
+	if n := utf8.RuneCountInString(d); n > room+60 || !strings.Contains(d, " more\n```") {
+		t.Fatalf("diff is %d characters:\n%s", n, d[len(d)-200:])
 	}
 }
