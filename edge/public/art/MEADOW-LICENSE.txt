@@ -1,5 +1,5 @@
-meadow.bin, and the still frame drawn from it (src/meadow-still.ts), are
-points derived from "Seiser Alm 06" by H. Zell, published on Wikimedia
+meadow.bin, the still frame drawn from it (src/meadow-still.ts) and the
+unfurl drawn from it (meadow-og.gif) are derived from "Seiser Alm 06" by H. Zell, published on Wikimedia
 Commons under the Creative Commons Attribution-ShareAlike 3.0 Unported
 licence:
 
