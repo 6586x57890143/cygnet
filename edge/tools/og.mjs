@@ -6,6 +6,7 @@
 //   node tools/og.mjs [scene] [url]   # night (default), morning, day or
 //                                     # evening; https://cygnet.lol
 //   node tools/og.mjs support [url] [scene] # the supporters club's merlin
+//   node tools/og.mjs meadow [url]          # weißcord's meadow, art/meadow-og.gif
 //
 // Needs Chrome or Edge, and ffmpeg on the PATH.
 import { spawn, execFileSync } from "node:child_process";
@@ -15,13 +16,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const support = process.argv[2] === "support";
-const scene = (support ? process.argv[4] : process.argv[2]) ?? "night";
-const url = process.argv[3] ?? (support ? "https://support.cygnet.lol" : "https://cygnet.lol");
+const meadow = process.argv[2] === "meadow";
+const scene = (support ? process.argv[4] : meadow ? "night" : process.argv[2]) ?? "night";
+const url = process.argv[3] ?? (support ? "https://support.cygnet.lol" : meadow ? "https://cygnet.lol/weisscord" : "https://cygnet.lol");
 // Where the scene is in the page's day, which starts at night and holds
 // each scene 75 s of every 100.
 const at = { night: 10, morning: 110, day: 210, evening: 310 }[scene];
 if (at === undefined) throw new Error(`no scene ${scene}`);
-const out = fileURLToPath(new URL(support ? "../public/art/support/og.gif" : "../public/art/og.gif", import.meta.url));
+const out = fileURLToPath(new URL(support ? "../public/art/support/og.gif" : meadow ? "../public/art/meadow-og.gif" : "../public/art/og.gif", import.meta.url));
 // The page is laid out a little over the width where it goes wide, and
 // drawn at 4/3 so its glyphs are big enough to read in a chat: 1200 by
 // 630, then 800 by 420, still more than a chat shows.
@@ -88,7 +90,14 @@ try {
       window.tick = (dt) => { ms += dt; for (const f of queue.splice(0)) f(ms); };
       // The page has measured itself by then: the resize has it measure again.
       addEventListener("DOMContentLoaded", () => (document.head.append(Object.assign(document.createElement("style"), { textContent: \`
-        ${support ? `
+        ${meadow ? `
+        footer, button.theme, .ring, .cf-turnstile, form, .fine, .note, .count, .line { display: none !important; }
+        main { display: block; min-height: 0; height: 100vh; padding: 0; }
+        .card { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); width: auto; padding: 12px 44px 18px; text-align: center; }
+        .card::before { display: none; }
+        .card header { display: block; margin: 0; }
+        .card h1 { font-size: 104px; line-height: 1; }
+        ` : support ? `
         .sheet, footer, button.theme, .still { display: none !important; }
         main { position: static; display: block; width: 100%; max-width: none; min-height: 0; height: 100vh; margin: 0; padding: 0; }
         .hero { position: absolute; left: 0; top: 0; width: 480px; height: 440px; margin: 0; }

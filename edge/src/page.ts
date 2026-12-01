@@ -11,6 +11,7 @@
 import type { Launch } from "./signup.ts";
 import type { Bird } from "./store.ts";
 import { frame, model, text } from "../public/swan.js";
+import { meadowStill } from "./meadow-still.ts";
 
 export interface Invite {
   hash: string;
@@ -97,6 +98,11 @@ export function still(t: number): string {
   }
   return s;
 }
+
+// scenes is the launches whose page isn't the swan's, by the launch's name,
+// and the servers', by guild, for the pages their members' links lead to.
+// The art is the Worker's, so which gets which lives here.
+const scenes: Record<string, "meadow"> = { weisscord: "meadow", "1577365685829500983": "meadow" };
 
 const widget = (sitekey: string) =>
   `<div class="cf-turnstile" data-sitekey="${esc(sitekey)}" data-theme="auto" data-size="flexible" data-appearance="interaction-only"></div>`;
@@ -274,6 +280,13 @@ export function page(l: Launch, total: number, view: View, sitekey: string, icon
       <a class="again" href="/${esc(l.name)}">go back</a>`;
       break;
   }
+  const scene = scenes[l.name] ?? (l.guild ? scenes[l.guild] : undefined);
+  // The meadow's card carries no copy of its own: the name, the way in and
+  // the fine print, and the picture says the rest.
+  const kicker =
+    scene === "meadow"
+      ? ""
+      : view.kind === "privacy" || view.kind === "forgotten" ? "cygnet lol" : view.kind === "list" ? "the list" : view.kind === "home" ? "by invitation" : l.server ? "an invite" : l.stage === "open" ? "open now" : "coming soon";
   const scripts = `<script type="module" src="/app.js"></script>${turnstile ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}`;
   const mark = icon
     ? `<img class="icon" src="${esc(icon)}" alt="" width="56" height="56" decoding="async">`
@@ -294,32 +307,40 @@ ${refresh}
 <meta property="og:description" content="${esc(l.line.replaceAll("\n", " "))}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="cygnet.lol">
-<meta property="og:image" content="https://cygnet.lol/art/og.gif?v=3">
+<meta property="og:image" content="https://cygnet.lol/art/${scene === "meadow" ? "meadow-og.gif?v=1" : "og.gif?v=3"}">
 <meta property="og:image:type" content="image/gif">
 <meta property="og:image:width" content="800">
 <meta property="og:image:height" content="420">
-<meta property="og:image:alt" content="an ASCII swan on the water at night, beside the name cygnet">
+<meta property="og:image:alt" content="${scene === "meadow" ? "an alpine meadow in the wind under snowy peaks, drawn in characters, beside the name" : "an ASCII swan on the water at night, beside the name cygnet"}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/art/cygnet.png">
-<link rel="preload" href="/fonts/cascadia-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/cascadia-mono.woff2" as="font" type="font/woff2" crossorigin>${scene === "meadow" ? `
+<link rel="preload" href="/fonts/unifraktur-maguntia.woff2" as="font" type="font/woff2" crossorigin>` : ""}
 <link rel="stylesheet" href="/app.css">
 <script src="/theme.js"></script>
 </head>
-<body${wait}${view.kind === "privacy" || view.kind === "list" ? ' class="doc"' : view.kind === "home" ? ' class="home"' : ""}>
-<canvas class="field" aria-hidden="true"></canvas>
+<body${wait}${scene ? ` data-scene="${scene}"` : ""}${view.kind === "privacy" || view.kind === "list" ? ' class="doc"' : view.kind === "home" ? ' class="home"' : ""}>
+${scene === "meadow" ? "" : `<canvas class="field" aria-hidden="true"></canvas>`}
 <button type="button" class="theme" hidden aria-label="switch theme"></button>
 <main>
-  <figure class="hero" role="img" aria-label="a swan on the water">
+  ${
+    scene === "meadow"
+      ? `<figure class="hero meadow" role="img" aria-label="an alpine meadow in the wind, mountains behind">
+    <pre class="ascii" aria-hidden="true">${esc(meadowStill)}</pre>
+    <canvas class="meadow" aria-hidden="true"></canvas>
+  </figure>`
+      : `<figure class="hero" role="img" aria-label="a swan on the water">
     <pre class="ascii" aria-hidden="true">${still(grown(view))}</pre>
     <canvas class="swan" aria-hidden="true" data-t="${grown(view)}"></canvas>
-  </figure>
+  </figure>`
+  }
   <section class="card">
     <header>
       <span class="ring">${mark}</span>
-      <span><span class="kicker">${view.kind === "privacy" || view.kind === "forgotten" ? "cygnet lol" : view.kind === "list" ? "the list" : view.kind === "home" ? "by invitation" : l.server ? "an invite" : l.stage === "open" ? "open now" : "coming soon"}</span><h1>${esc(l.title ?? l.name)}</h1></span>
+      <span>${kicker ? `<span class="kicker">${kicker}</span>` : ""}<h1>${esc(l.title ?? l.name)}</h1></span>
     </header>
     ${
-      view.kind === "privacy" || view.kind === "forgotten" || view.kind === "list" || l.server
+      view.kind === "privacy" || view.kind === "forgotten" || view.kind === "list" || l.server || scene === "meadow"
         ? ""
         : view.kind === "home"
           ? `<p class="line">${lines(l.line)}</p>`
@@ -329,7 +350,12 @@ ${refresh}
     ${body}
   </section>
   <footer class="privacy">
-    <p class="by">${byline(birds)}<a class="plink" href="/privacy">privacy</a></p>
+    <p class="by">${byline(birds)}<a class="plink" href="/privacy">privacy</a></p>${
+      scene === "meadow"
+        ? `
+    <p class="credit">meadow after <a href="https://commons.wikimedia.org/wiki/File:Seiser_Alm_06.jpg" rel="noreferrer" target="_blank">a photo by h. zell</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noreferrer" target="_blank">cc by-sa 3.0</a></p>`
+        : ""
+    }
   </footer>
 </main>
 ${scripts}

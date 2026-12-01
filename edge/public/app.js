@@ -20,6 +20,7 @@ function fitter(c, x, set) {
 // cygnet.lol's moving parts. Each is an extra: every page works without
 // this file, and with reduced motion nothing here moves.
 import { frame, model, ramp } from "./swan.js";
+import { buffers, render, scene, step, sway } from "./meadow.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -587,6 +588,145 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!still) requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+})();
+
+// The meadow: weißcord's scene from meadow.js, the Seiser Alm as points,
+// filling the page behind the card in the photo's own colours. Each frame
+// is rendered into cells, then drawn a row at a time, one string per colour, so the canvas changes colour a few times a row rather
+// than for every character. The pointer leans the view a little and parts
+// the grass under it. The still frame stays until the first live one.
+(() => {
+  const c = document.querySelector("canvas.meadow");
+  if (!c) return;
+  const hero = c.parentElement;
+  const x = c.getContext("2d");
+  const root = document.documentElement;
+  let w = 0, h = 0, cw = 6, ch = 10, b = null, sc = null, bin = null, colors = [], light = true;
+  const fit = fitter(c, x, (a, bb) => ((w = a), (h = bb)));
+  const css = (c) => `rgb(${c.map((v) => Math.round(Math.min(255, Math.max(0, v)))).join(",")})`;
+  const dark = () => (root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+  // The blades' greens, faint to bright, and the flowers': edelweiss,
+  // gentian, alpine rose, arnica. On paper each is deep enough to read.
+  const own = {
+    light: [[50, 96, 38], [40, 106, 28], [30, 118, 20], [20, 132, 12], [96, 104, 124], [24, 62, 196], [196, 28, 84], [204, 128, 0]],
+    dark: [[64, 104, 54], [94, 156, 62], [126, 196, 72], [166, 228, 92], [252, 252, 244], [96, 146, 255], [255, 112, 152], [255, 204, 64]],
+  };
+  // paint sets every key's colour: the photo's palette as it is on a dark
+  // page. On paper every colour is printed deeper and a little more
+  // saturated, so the marks hold against the white, and the snow becomes
+  // the cool blue-grey of a shadowed engraving rather than white on white.
+  function paint() {
+    light = !dark();
+    colors = sc.palette.map((c) => {
+      if (!light) return css(c.map((v) => v * 1.06));
+      const lum = (x) => (0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]) / 255;
+      const grey = (c[0] + c[1] + c[2]) / 3;
+      const spread = Math.max(...c) - Math.min(...c);
+      let x = c.map((v) => grey + (v - grey) * 1.4);
+      if (lum(c) > 0.7 && spread < 40) x = [104, 128, 178];
+      const l = lum(x);
+      const k = l > 0.4 ? 0.4 / l : 1;
+      return css(x.map((v) => v * k));
+    });
+    for (const c of own[light ? "light" : "dark"]) colors.push(css(c));
+    if (b) x.font = `${light ? 700 : 400} ${ch}px "Cygnet Mono", ui-monospace, Menlo, Consolas, monospace`;
+  }
+  function size() {
+    fit();
+    ch = w < 600 ? 8 : w < 1500 ? 10 : 11;
+    // On paper the marks are cut heavy, so the colour has body to show.
+    x.font = `${dark() ? 400 : 700} ${ch}px "Cygnet Mono", ui-monospace, Menlo, Consolas, monospace`;
+    x.textBaseline = "top";
+    cw = x.measureText("M").width;
+    const cols = Math.ceil(w / cw), rows = Math.ceil(h / ch);
+    if (!b || b.cols !== cols || b.rows !== rows) {
+      b = buffers(cols, rows);
+      keyOf = new Int32Array(cols);
+      line = new Uint16Array(cols);
+    }
+    // ponytail: the blade count is set once, from the first size; a phone
+    // turned to landscape keeps its count.
+    sc ??= scene(bin, Math.round(Math.min(4000, Math.max(1500, cols * rows * 0.1))));
+    if (stamp.length !== sc.keys) stamp = new Int32Array(sc.keys);
+    paint();
+  }
+  let keyOf = new Int32Array(0), line = new Uint16Array(0);
+  let stamp = new Int32Array(0);
+  let stamped = 0;
+  let lean = [0, 0], aim = [0, 0], hand = null, sim = null;
+  function draw(t) {
+    lean = [lean[0] + (aim[0] - lean[0]) * 0.06, lean[1] + (aim[1] - lean[1]) * 0.06];
+    // The grass is springs: moved on to now, then drawn where they are.
+    if (!still) {
+      sim ??= sway(sc, t);
+      step(sc, sim, t);
+    }
+    render(sc, b, t, { aspect: cw / ch, light, lean, hand, sim });
+    x.clearRect(0, 0, w, h);
+    const { cols, rows, glyph, key } = b;
+    const present = [];
+    for (let r = 0; r < rows; r++) {
+      stamped++;
+      present.length = 0;
+      const o = r * cols;
+      for (let i = 0; i < cols; i++) {
+        if (glyph[o + i] === 32) {
+          keyOf[i] = -1;
+          continue;
+        }
+        const k = key[o + i];
+        keyOf[i] = k;
+        if (stamp[k] !== stamped) {
+          stamp[k] = stamped;
+          present.push(k);
+        }
+      }
+      for (const k of present) {
+        line.fill(32);
+        let last = 0;
+        for (let i = 0; i < cols; i++) {
+          if (keyOf[i] === k) {
+            line[i] = glyph[o + i];
+            last = i;
+          }
+        }
+        x.fillStyle = colors[k];
+        x.fillText(String.fromCharCode.apply(null, line.subarray(0, last + 1)), 0, r * ch);
+      }
+    }
+  }
+  addEventListener("pointermove", (e) => {
+    aim = [(e.clientX / w) * 2 - 1, (e.clientY / h) * 2 - 1];
+    hand = e.target.closest?.(".card, .privacy, button") ? null : [e.clientX / cw, e.clientY / ch];
+  }, { passive: true });
+  addEventListener("pointerleave", () => ((aim = [0, 0]), (hand = null)));
+  addEventListener("resize", () => sc && size());
+  const repaint = () => sc && paint();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
+  new MutationObserver(repaint).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  const start = () => {
+    size();
+    if (still) {
+      draw(2.6);
+      hero.classList.add("live");
+      return;
+    }
+    let last = 0;
+    const t0 = performance.now() / 1000 - 2.6;
+    const loop = (now) => {
+      if (!document.hidden && now - last > 33) {
+        last = now;
+        draw(now / 1000 - t0);
+        hero.classList.add("live");
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  };
+  Promise.all([fetch("/art/meadow.bin").then((r) => r.arrayBuffer()), document.fonts.load(`10px "Cygnet Mono"`).catch(() => {})]).then(([a]) => {
+    bin = a;
+    start();
+  });
 })();
 
 // The theme toggle: dark or light, whichever isn't showing, kept here for
