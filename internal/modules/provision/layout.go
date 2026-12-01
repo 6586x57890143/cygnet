@@ -24,6 +24,9 @@ type Layout struct {
 	// Onboarding is what someone joining sees, or nil to leave the
 	// server's alone.
 	Onboarding *Onboarding
+	// Picker is a card where members take one of the layout's roles for
+	// themselves, or nil for none. Its roles are the layout's too.
+	Picker *Picker
 	// Base is the role a join cygnet can trace is given, or "" for none.
 	// A layout that gates on it lets an untraced join see only its lobby.
 	Base string
@@ -179,7 +182,8 @@ var weiss = Layout{
 	Reports:  "cygnet",
 	BotColor: 0x9AA3B5,
 	Base:     "weiß",
-	Roles: []Role{
+	Picker:   countries,
+	Roles: append([]Role{
 		{Name: "mod", Color: 0x2B4FA3, Perms: moderate, Hoist: true},
 		{Name: "mäzen", Color: 0xE6D3A3},
 		{Name: "pate", Color: 0xEDE2C4},
@@ -188,7 +192,7 @@ var weiss = Layout{
 		{Name: "elfenbein", Color: 0xF3ECDD},
 		{Name: "weiß", Color: 0xFFFFFF},
 		{Name: "vertraut"},
-	},
+	}, countries.roles()...),
 	Categories: []Category{
 		{Name: "welcome", Channels: []Channel{
 			{Emoji: "📜", Name: "rules", Topic: "how the salon works", Overwrites: []Overwrite{

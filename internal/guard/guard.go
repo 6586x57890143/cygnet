@@ -50,6 +50,8 @@ const (
 	// InviteCreate is one Discord invite made for one person, when they'd
 	// rather not let cygnet add them.
 	InviteCreate
+	// RolePick is one role a member took or dropped on a picker card.
+	RolePick
 	opCount
 )
 
@@ -64,13 +66,16 @@ var caps = [opCount]int64{
 	CommandSync: 8,
 	// A boot uploads only what was redrawn: a handful, never hundreds.
 	EmojiCreate: 50,
-	// A layout is a handful of roles; a few applies an hour is plenty.
-	RoleEdit: 60,
+	// A layout is its roles and its picker's, about 55 for weiss; a fresh
+	// apply and a put back or two an hour.
+	RoleEdit: 200,
 	// Onboarding is one write an apply; a drift put back is another.
 	GuildEdit: 10,
 	// Every member let in by a code is one; a busy evening is dozens.
 	MemberAdd:    300,
 	InviteCreate: 300,
+	// A wave let in picks its countries in the same hour: two writes each.
+	RolePick: 600,
 }
 
 const (
