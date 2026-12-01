@@ -108,7 +108,7 @@ func plan(l Layout, s state) (changes []change, waiting []string) {
 	}
 	var later []change
 	for i, cat := range l.Categories {
-		name := categoryName(cat.Name, i, len(l.Categories))
+		name := l.category(i)
 		parent, ok := s.channel(cat.Name, discord.ChannelTypeGuildCategory, 0)
 		switch {
 		case !ok:

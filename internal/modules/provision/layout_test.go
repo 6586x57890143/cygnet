@@ -380,8 +380,8 @@ func TestApplyThenNothingLeft(t *testing.T) {
 		"+ role  mod", "+ role  member",
 		"+ group ╭ welcome", "+ text  #📜│rules", "+ text  #📣│announcements",
 		"+ group ├ chatter", "+ text  #💬│general", "+ text  #📷│media", "+ text  #🎨│studio", "+ text  #🎮│play",
-		"+ group ├ song", "+ voice 🔊│lounge",
-		"+ group ╰ nest", "+ text  #🦢│cygnet",
+		"+ group ╰ song", "+ voice 🔊│lounge",
+		"+ group ┄ nest", "+ text  #🦢│cygnet",
 	}, "\n")
 	if got := lines(p.changes); got != want {
 		t.Fatalf("plan:\n%s", got)
@@ -833,7 +833,7 @@ func TestWeiss(t *testing.T) {
 	if l, ok := layout("weiss"); !ok || l.Base != "weiß" {
 		t.Fatal("weiss isn't compiled in with its base")
 	}
-	open := map[string]bool{"regeln": true, "lobby": true, "cygnet": true}
+	open := map[string]bool{"rules": true, "lobby": true, "cygnet": true}
 	for _, c := range weiss.Categories {
 		for _, ch := range c.Channels {
 			hidden := false
@@ -881,7 +881,7 @@ func TestWeissPreviewFits(t *testing.T) {
 		if n := utf8.RuneCountInString(text); n > 4000 {
 			t.Fatalf("preview is %d characters", n)
 		}
-		if !strings.Contains(text, "#allgemein #küche #kultur") {
+		if !strings.Contains(text, "#general #culture #whispers") {
 			t.Fatalf("shared overwrites aren't grouped:\n%s", text)
 		}
 	}
@@ -896,5 +896,35 @@ func TestDiffCountsWhatDoesntFit(t *testing.T) {
 	d := p.diff()
 	if n := utf8.RuneCountInString(d); n > room+60 || !strings.Contains(d, " more\n```") {
 		t.Fatalf("diff is %d characters:\n%s", n, d[len(d)-200:])
+	}
+}
+
+// No layout hides a channel from cygnet: one she can't see she can't find
+// again, and the next apply would make it a second time.
+func TestLayoutsShowCygnetEveryChannel(t *testing.T) {
+	for _, l := range layouts {
+		for _, c := range l.Categories {
+			for _, ch := range c.Channels {
+				hidden, shown := false, false
+				for _, o := range ch.Overwrites {
+					hidden = hidden || (o.Role == Everyone && o.Deny&see != 0)
+					shown = shown || (o.Role == Self && o.Allow&see != 0)
+				}
+				if hidden && !shown {
+					t.Errorf("%s: #%s is hidden from cygnet", l.Name, ch.Name)
+				}
+			}
+		}
+	}
+}
+
+// The categories members see draw one tree; a staff one stands apart.
+func TestStaffCategoryOutsideTree(t *testing.T) {
+	var got []string
+	for i := range weiss.Categories {
+		got = append(got, weiss.category(i))
+	}
+	if strings.Join(got, ",") != "╭ welcome,╰ salon,┄ nest" {
+		t.Fatalf("categories %v", got)
 	}
 }
