@@ -228,6 +228,15 @@ func (s *Codes) Arrive(ctx context.Context, guild, user snowflake.ID, at time.Ti
 	return snowflake.ID(*sponsor), nil
 }
 
+// Traced is whether user is in guild by a cause cygnet holds: a code they
+// spent there or a launch's wave, as Arrive recorded it.
+func (s *Codes) Traced(ctx context.Context, guild, user snowflake.ID) (bool, error) {
+	var traced bool
+	err := s.pool.QueryRow(ctx, "select exists (select 1 from joined where guild_id = $1 and user_id = $2 and left_at is null and (code is not null or wave is not null))",
+		int64(guild), int64(user)).Scan(&traced)
+	return traced, err
+}
+
 // Leave records user leaving guild. Their row stays: the tree is the
 // record of who vouched for whom.
 func (s *Codes) Leave(ctx context.Context, guild, user snowflake.ID, at time.Time) error {

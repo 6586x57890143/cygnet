@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -352,6 +354,49 @@ func (m *Module) door(ctx context.Context, g discord.Guild) (snowflake.ID, error
 func (m *Module) arrive(ctx context.Context, guild, user snowflake.ID, at time.Time) {
 	if _, err := m.store.Arrive(ctx, guild, user, at); err != nil {
 		m.log.Warn("recording a join", "guild", guild, "err", err)
+		return
+	}
+	m.welcome(ctx, guild, user)
+}
+
+// welcome gives someone cygnet let in by a cause she holds, a code or a
+// wave, the server's base role, so they see past its lobby. A join she
+// can't trace is left in the lobby (SPEC.md, Principles 11). A direct add
+// and its gateway event both come here; Discord takes the second as done.
+func (m *Module) welcome(ctx context.Context, guild, user snowflake.ID) {
+	if m.base == nil {
+		return
+	}
+	name := m.base(guild)
+	if name == "" {
+		return
+	}
+	traced, err := m.store.Traced(ctx, guild, user)
+	if err != nil || !traced {
+		if err != nil {
+			m.log.Warn("reading a join's cause", "guild", guild, "err", err)
+		}
+		return
+	}
+	r := m.discord.Rest()
+	roles, err := r.GetRoles(guild, rest.WithCtx(ctx))
+	if err != nil {
+		m.log.Warn("giving a join its role", "guild", guild, "err", err)
+		return
+	}
+	i := slices.IndexFunc(roles, func(role discord.Role) bool { return !role.Managed && strings.EqualFold(role.Name, name) })
+	if i < 0 {
+		m.log.Warn("giving a join its role", "guild", guild, "err", "the layout's base role isn't here; apply the layout")
+		return
+	}
+	if err := m.guard.Allow(guild, guard.RoleGive); err != nil {
+		m.log.Warn("giving a join its role", "guild", guild, "err", err)
+		return
+	}
+	err = r.AddMemberRole(guild, user, roles[i].ID, rest.WithCtx(ctx), rest.WithReason("cygnet: let in by a code or a wave"))
+	m.guard.Report(guild, struggling(err))
+	if err != nil {
+		m.log.Warn("giving a join its role", "guild", guild, "err", err)
 	}
 }
 

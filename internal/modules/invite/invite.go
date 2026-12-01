@@ -61,6 +61,7 @@ type Store interface {
 	Find(ctx context.Context, hash []byte) (store.Code, error)
 	Spend(ctx context.Context, hash []byte, user snowflake.ID, now time.Time) (store.Code, error)
 	Arrive(ctx context.Context, guild, user snowflake.ID, at time.Time) (snowflake.ID, error)
+	Traced(ctx context.Context, guild, user snowflake.ID) (bool, error)
 	Leave(ctx context.Context, guild, user snowflake.ID, at time.Time) error
 	Pending(ctx context.Context, since time.Time) ([]store.Code, error)
 	Tree(ctx context.Context, guild snowflake.ID) ([]store.Join, error)
@@ -89,6 +90,9 @@ type Module struct {
 	// command inside a server that turned it off; this keeps it off from
 	// a DM or another server too.
 	on func(guild snowflake.ID) bool
+	// base is the role, by name, a traced join into a server is given, or
+	// "" for none: the base of the layout provision keeps there.
+	base func(guild snowflake.ID) string
 }
 
 func New(s Store, d Discord, edge string, admin func(discord.Interaction) bool, g *guard.Guard, log *slog.Logger) *Module {
@@ -96,6 +100,13 @@ func New(s Store, d Discord, edge string, admin func(discord.Interaction) bool, 
 		store: s, discord: d, guard: g, log: log, edge: strings.TrimRight(edge, "/"), admin: admin,
 		now: time.Now, on: func(snowflake.ID) bool { return true },
 	}
+}
+
+// Base sets where the role a traced join is given comes from: main wires
+// it to provision, as modules don't import each other.
+func (m *Module) Base(base func(guild snowflake.ID) string) *Module {
+	m.base = base
+	return m
 }
 
 // Gate is core.Gated: on says which servers have /invite on.

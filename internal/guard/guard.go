@@ -52,6 +52,8 @@ const (
 	InviteCreate
 	// RolePick is one role a member took or dropped on a picker card.
 	RolePick
+	// RoleGive is the base role given to someone cygnet let in.
+	RoleGive
 	opCount
 )
 
@@ -76,6 +78,8 @@ var caps = [opCount]int64{
 	InviteCreate: 300,
 	// A wave let in picks its countries in the same hour: two writes each.
 	RolePick: 600,
+	// A launch's waves let in hundreds an hour; each is given its role.
+	RoleGive: 600,
 }
 
 const (

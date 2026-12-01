@@ -291,3 +291,13 @@ func TestModule(t *testing.T) {
 		t.Fatal("tier, intents or help")
 	}
 }
+
+// Base is the base role of the layout a server keeps, and none elsewhere.
+func TestBase(t *testing.T) {
+	m := module(nil)
+	m.kept.Store(guild, Kept{Layout: "weiss", Mode: Propose})
+	m.kept.Store(snowflake.ID(9), Kept{Layout: "flock", Mode: Propose})
+	if m.Base(guild) != "weiß" || m.Base(9) != "" || m.Base(8) != "" {
+		t.Fatalf("base %q %q %q", m.Base(guild), m.Base(9), m.Base(8))
+	}
+}

@@ -339,7 +339,14 @@ func run(log *slog.Logger) error {
 		// The member add carries a member's own token, so it goes through
 		// REST that logs nothing, even at debug.
 		quiet := rest.NewClient(token, rest.WithLogger(slog.New(slog.DiscardHandler)), rest.WithHTTPClient(watched))
-		inv.Store(invite.New(codes, members{func() *bot.Client { return client }, quiet}, links(), func(i discord.Interaction) bool { return router.Admin(i) }, g, log))
+		// A traced join is given the base role of the layout provision
+		// keeps in its server.
+		inv.Store(invite.New(codes, members{func() *bot.Client { return client }, quiet}, links(), func(i discord.Interaction) bool { return router.Admin(i) }, g, log).Base(func(guild snowflake.ID) string {
+			if p := prov.Load(); p != nil {
+				return p.Base(guild)
+			}
+			return ""
+		}))
 		all = append(all, inv.Load())
 		// A launch's waves come in by invite's way in: added with the
 		// person's own sign in, or an invite only they can take.

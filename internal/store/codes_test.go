@@ -276,8 +276,17 @@ func TestArriveTracesTheCause(t *testing.T) {
 	if sp, err := s.Arrive(ctx, guild, 8, at); err != nil || sp != 0 {
 		t.Fatalf("untraced: %d %v", sp, err)
 	}
+	if by, err := s.Traced(ctx, guild, 7); err != nil || !by {
+		t.Fatalf("let in by a code, traced %v %v", by, err)
+	}
+	if by, _ := s.Traced(ctx, guild, 8); by {
+		t.Fatal("an untraced join is traced")
+	}
 	if err := s.Leave(ctx, guild, 7, at.Add(time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+	if by, _ := s.Traced(ctx, guild, 7); by {
+		t.Fatal("someone who left is still traced in")
 	}
 	tree, err := s.Tree(ctx, guild)
 	if err != nil || len(tree) != 2 || tree[0].User != 7 || tree[0].Sponsor != owner || tree[0].Left.IsZero() || tree[1].Sponsor != 0 {
