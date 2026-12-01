@@ -32,6 +32,9 @@ func TestCountriesCard(t *testing.T) {
 		}
 		if s, ok := row.Components[0].(discord.StringSelectMenuComponent); ok {
 			menus = append(menus, len(s.Options))
+			if len(s.Options) > 25 || len(s.Placeholder) > 150 {
+				t.Fatalf("menu %q holds %d", s.Placeholder, len(s.Options))
+			}
 			for _, o := range s.Options {
 				if len(o.Label) > 100 || len(o.Description) > 100 || o.Emoji == nil {
 					t.Fatalf("option %+v", o)
@@ -39,14 +42,19 @@ func TestCountriesCard(t *testing.T) {
 			}
 		}
 	}
-	if len(menus) != 2 || menus[0] != 25 || menus[1] != 22 {
+	if len(menus) != 4 || menus[0] != 25 || menus[1] != 21 || menus[2] != 22 || menus[3] != 25 {
 		t.Fatalf("menus %v", menus)
 	}
 	names := map[string]bool{}
 	for _, r := range weiss.Roles {
 		names[r.Name] = true
 	}
-	for _, c := range countries.Choices {
+	seen := map[string]bool{}
+	for _, c := range countries.choices() {
+		if seen[c.Role] {
+			t.Fatalf("%s twice", c.Role)
+		}
+		seen[c.Role] = true
 		if !names[c.Role] {
 			t.Fatalf("%s isn't one of weiss's roles", c.Role)
 		}

@@ -24,6 +24,15 @@ type Picker struct {
 	Channel string
 	Title   string
 	About   string
+	// Menus are the card's selects, each named and holding at most 25
+	// choices, Discord's most for one select.
+	Menus []Menu
+}
+
+// Menu is one select on the card: what it says before a pick, and its
+// choices.
+type Menu struct {
+	Name    string
 	Choices []Choice
 }
 
@@ -33,10 +42,19 @@ type Choice struct {
 	Role, Emoji, Line string
 }
 
+// choices is every choice on the card, menu by menu.
+func (p *Picker) choices() []Choice {
+	var out []Choice
+	for _, m := range p.Menus {
+		out = append(out, m.Choices...)
+	}
+	return out
+}
+
 // roles is the picker's choices as the layout's roles.
 func (p *Picker) roles() []Role {
 	var out []Role
-	for _, c := range p.Choices {
+	for _, c := range p.choices() {
 		out = append(out, Role{Name: c.Role})
 	}
 	return out
@@ -46,20 +64,15 @@ func (p *Picker) roles() []Role {
 // for each menu, "provision-choose:<layout>:clear" for the button.
 const chooseID = "provision-choose"
 
-// menu is how many choices one select holds: Discord's most.
-const menu = 25
-
 // card is the picker as layout l posts it.
 func (p *Picker) card(l string) discord.ContainerComponent {
 	var extra []discord.ContainerSubComponent
-	for i := 0; i*menu < len(p.Choices); i++ {
-		part := p.Choices[i*menu : min(len(p.Choices), (i+1)*menu)]
-		opts := make([]discord.StringSelectMenuOption, len(part))
-		for j, c := range part {
+	for i, mn := range p.Menus {
+		opts := make([]discord.StringSelectMenuOption, len(mn.Choices))
+		for j, c := range mn.Choices {
 			opts[j] = discord.StringSelectMenuOption{Label: c.Role, Value: c.Role, Description: c.Line, Emoji: &discord.ComponentEmoji{Name: c.Emoji}}
 		}
-		place := part[0].Role + " to " + part[len(part)-1].Role
-		extra = append(extra, discord.NewActionRow(discord.NewStringSelectMenu(chooseID+":"+l+":"+strconv.Itoa(i), place, opts...)))
+		extra = append(extra, discord.NewActionRow(discord.NewStringSelectMenu(chooseID+":"+l+":"+strconv.Itoa(i), mn.Name, opts...)))
 	}
 	extra = append(extra, discord.NewActionRow(discord.NewSecondaryButton("clear mine", chooseID+":"+l+":clear")))
 	return brand.Card(brand.ColorPrimary, p.Title, "", p.About, extra...)
@@ -80,7 +93,7 @@ func (m *Module) choosePressed(ctx context.Context, e *events.ComponentInteracti
 	chosen := ""
 	if parts[2] != "clear" {
 		v := e.StringSelectMenuInteractionData().Values
-		if len(v) != 1 || !slices.ContainsFunc(l.Picker.Choices, func(c Choice) bool { return c.Role == v[0] }) {
+		if len(v) != 1 || !slices.ContainsFunc(l.Picker.choices(), func(c Choice) bool { return c.Role == v[0] }) {
 			return core.Tell("pick one from the list")
 		}
 		chosen = v[0]
@@ -92,7 +105,7 @@ func (m *Module) choosePressed(ctx context.Context, e *events.ComponentInteracti
 		return err
 	}
 	ids := map[string]snowflake.ID{}
-	for _, c := range l.Picker.Choices {
+	for _, c := range l.Picker.choices() {
 		for _, role := range roles {
 			if strings.EqualFold(role.Name, c.Role) {
 				ids[c.Role] = role.ID
@@ -151,58 +164,113 @@ func (m *Module) postPicker(ctx context.Context, r Poster, guild snowflake.ID, c
 }
 
 // countries is weißcord's picker: Europe's countries in English, each
-// with its flag and its own name, and elsewhere for everyone else.
+// with its flag and its own name, then the world's larger ones, and
+// elsewhere for everyone else.
 var countries = &Picker{
 	Channel: "rules",
 	Title:   "where you're from",
 	About:   "-# pick your country and it shows on your profile. pick again to change it, or clear it",
-	Choices: []Choice{
-		{"albania", "🇦🇱", "shqipëria"},
-		{"andorra", "🇦🇩", "andorra"},
-		{"austria", "🇦🇹", "österreich"},
-		{"belarus", "🇧🇾", "беларусь"},
-		{"belgium", "🇧🇪", "belgië · belgique · belgien"},
-		{"bosnia and herzegovina", "🇧🇦", "bosna i hercegovina"},
-		{"bulgaria", "🇧🇬", "българия"},
-		{"croatia", "🇭🇷", "hrvatska"},
-		{"cyprus", "🇨🇾", "κύπρος · kıbrıs"},
-		{"czechia", "🇨🇿", "česko"},
-		{"denmark", "🇩🇰", "danmark"},
-		{"estonia", "🇪🇪", "eesti"},
-		{"finland", "🇫🇮", "suomi · finland"},
-		{"france", "🇫🇷", "france"},
-		{"germany", "🇩🇪", "deutschland"},
-		{"greece", "🇬🇷", "ελλάδα"},
-		{"hungary", "🇭🇺", "magyarország"},
-		{"iceland", "🇮🇸", "ísland"},
-		{"ireland", "🇮🇪", "éire"},
-		{"italy", "🇮🇹", "italia"},
-		{"kosovo", "🇽🇰", "kosova · косово"},
-		{"latvia", "🇱🇻", "latvija"},
-		{"liechtenstein", "🇱🇮", "liechtenstein"},
-		{"lithuania", "🇱🇹", "lietuva"},
-		{"luxembourg", "🇱🇺", "lëtzebuerg"},
-		{"malta", "🇲🇹", "malta"},
-		{"moldova", "🇲🇩", "moldova"},
-		{"monaco", "🇲🇨", "monaco"},
-		{"montenegro", "🇲🇪", "crna gora"},
-		{"netherlands", "🇳🇱", "nederland"},
-		{"north macedonia", "🇲🇰", "северна македонија"},
-		{"norway", "🇳🇴", "norge · noreg"},
-		{"poland", "🇵🇱", "polska"},
-		{"portugal", "🇵🇹", "portugal"},
-		{"romania", "🇷🇴", "românia"},
-		{"russia", "🇷🇺", "россия"},
-		{"san marino", "🇸🇲", "san marino"},
-		{"serbia", "🇷🇸", "србија"},
-		{"slovakia", "🇸🇰", "slovensko"},
-		{"slovenia", "🇸🇮", "slovenija"},
-		{"spain", "🇪🇸", "españa"},
-		{"sweden", "🇸🇪", "sverige"},
-		{"switzerland", "🇨🇭", "schweiz · suisse · svizzera"},
-		{"ukraine", "🇺🇦", "україна"},
-		{"united kingdom", "🇬🇧", "united kingdom"},
-		{"vatican city", "🇻🇦", "città del vaticano"},
-		{"elsewhere", "🌍", "outside europe"},
+	Menus: []Menu{
+		{Name: "europe · a to l", Choices: []Choice{
+			{"albania", "🇦🇱", "shqipëria"},
+			{"andorra", "🇦🇩", "andorra"},
+			{"austria", "🇦🇹", "österreich"},
+			{"belarus", "🇧🇾", "беларусь"},
+			{"belgium", "🇧🇪", "belgië · belgique · belgien"},
+			{"bosnia and herzegovina", "🇧🇦", "bosna i hercegovina"},
+			{"bulgaria", "🇧🇬", "българия"},
+			{"croatia", "🇭🇷", "hrvatska"},
+			{"cyprus", "🇨🇾", "κύπρος · kıbrıs"},
+			{"czechia", "🇨🇿", "česko"},
+			{"denmark", "🇩🇰", "danmark"},
+			{"estonia", "🇪🇪", "eesti"},
+			{"finland", "🇫🇮", "suomi · finland"},
+			{"france", "🇫🇷", "france"},
+			{"germany", "🇩🇪", "deutschland"},
+			{"greece", "🇬🇷", "ελλάδα"},
+			{"hungary", "🇭🇺", "magyarország"},
+			{"iceland", "🇮🇸", "ísland"},
+			{"ireland", "🇮🇪", "éire"},
+			{"italy", "🇮🇹", "italia"},
+			{"kosovo", "🇽🇰", "kosova · косово"},
+			{"latvia", "🇱🇻", "latvija"},
+			{"liechtenstein", "🇱🇮", "liechtenstein"},
+			{"lithuania", "🇱🇹", "lietuva"},
+			{"luxembourg", "🇱🇺", "lëtzebuerg"},
+		}},
+		{Name: "europe · m to z", Choices: []Choice{
+			{"malta", "🇲🇹", "malta"},
+			{"moldova", "🇲🇩", "moldova"},
+			{"monaco", "🇲🇨", "monaco"},
+			{"montenegro", "🇲🇪", "crna gora"},
+			{"netherlands", "🇳🇱", "nederland"},
+			{"north macedonia", "🇲🇰", "северна македонија"},
+			{"norway", "🇳🇴", "norge · noreg"},
+			{"poland", "🇵🇱", "polska"},
+			{"portugal", "🇵🇹", "portugal"},
+			{"romania", "🇷🇴", "românia"},
+			{"russia", "🇷🇺", "россия"},
+			{"san marino", "🇸🇲", "san marino"},
+			{"serbia", "🇷🇸", "србија"},
+			{"slovakia", "🇸🇰", "slovensko"},
+			{"slovenia", "🇸🇮", "slovenija"},
+			{"spain", "🇪🇸", "españa"},
+			{"sweden", "🇸🇪", "sverige"},
+			{"switzerland", "🇨🇭", "schweiz · suisse · svizzera"},
+			{"ukraine", "🇺🇦", "україна"},
+			{"united kingdom", "🇬🇧", "united kingdom"},
+			{"vatican city", "🇻🇦", "città del vaticano"},
+		}},
+		{Name: "the americas and oceania", Choices: []Choice{
+			{"argentina", "🇦🇷", "argentina"},
+			{"australia", "🇦🇺", "australia"},
+			{"bolivia", "🇧🇴", "bolivia"},
+			{"brazil", "🇧🇷", "brasil"},
+			{"canada", "🇨🇦", "canada"},
+			{"chile", "🇨🇱", "chile"},
+			{"colombia", "🇨🇴", "colombia"},
+			{"costa rica", "🇨🇷", "costa rica"},
+			{"cuba", "🇨🇺", "cuba"},
+			{"dominican republic", "🇩🇴", "república dominicana"},
+			{"ecuador", "🇪🇨", "ecuador"},
+			{"guatemala", "🇬🇹", "guatemala"},
+			{"jamaica", "🇯🇲", "jamaica"},
+			{"mexico", "🇲🇽", "méxico"},
+			{"new zealand", "🇳🇿", "aotearoa"},
+			{"panama", "🇵🇦", "panamá"},
+			{"paraguay", "🇵🇾", "paraguay · paraguái"},
+			{"peru", "🇵🇪", "perú"},
+			{"puerto rico", "🇵🇷", "puerto rico"},
+			{"united states", "🇺🇸", "united states"},
+			{"uruguay", "🇺🇾", "uruguay"},
+			{"venezuela", "🇻🇪", "venezuela"},
+		}},
+		{Name: "asia, the middle east and africa", Choices: []Choice{
+			{"bangladesh", "🇧🇩", "বাংলাদেশ"},
+			{"china", "🇨🇳", "中国"},
+			{"egypt", "🇪🇬", "مصر"},
+			{"hong kong", "🇭🇰", "香港"},
+			{"india", "🇮🇳", "भारत"},
+			{"indonesia", "🇮🇩", "indonesia"},
+			{"iran", "🇮🇷", "ایران"},
+			{"israel", "🇮🇱", "ישראל"},
+			{"japan", "🇯🇵", "日本"},
+			{"kenya", "🇰🇪", "kenya"},
+			{"malaysia", "🇲🇾", "malaysia"},
+			{"morocco", "🇲🇦", "المغرب · ⵍⵎⵖⵔⵉⴱ"},
+			{"nigeria", "🇳🇬", "nigeria"},
+			{"pakistan", "🇵🇰", "پاکستان"},
+			{"philippines", "🇵🇭", "pilipinas"},
+			{"saudi arabia", "🇸🇦", "السعودية"},
+			{"singapore", "🇸🇬", "singapore · 新加坡"},
+			{"south africa", "🇿🇦", "south africa"},
+			{"south korea", "🇰🇷", "대한민국"},
+			{"taiwan", "🇹🇼", "臺灣"},
+			{"thailand", "🇹🇭", "ประเทศไทย"},
+			{"turkey", "🇹🇷", "türkiye"},
+			{"united arab emirates", "🇦🇪", "الإمارات"},
+			{"vietnam", "🇻🇳", "việt nam"},
+			{"elsewhere", "🌍", "somewhere not listed"},
+		}},
 	},
 }
