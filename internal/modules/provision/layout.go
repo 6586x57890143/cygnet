@@ -208,9 +208,13 @@ var weiss = Layout{
 	BotColor: 0x9AA3B5,
 	Base:     "weiß",
 	// One link every 30 days after two weeks in; bringing people who stay
-	// earns a role and links sooner. The activity tiers wait on skua.check.
+	// earns a role and links sooner; talking colours a member a little,
+	// by what skua counts in the last 30 days.
 	Earn: []earn.Rule{
 		{Tenure: 14 * day, Every: 30 * day, Hold: 1},
+		{Role: "elfenbein", Active: 50, Window: 30 * day},
+		{Role: "porzellan", Active: 300, Window: 30 * day},
+		{Role: "pastell", Active: 1000, Window: 30 * day},
 		{Role: "pate", Brought: 3, Every: 14 * day, Hold: 3},
 		{Role: "mäzen", Brought: 10, Every: 7 * day, Hold: 5},
 	},

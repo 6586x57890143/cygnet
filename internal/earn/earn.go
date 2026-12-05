@@ -8,6 +8,7 @@ package earn
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,6 +23,10 @@ type Rule struct {
 	Tenure time.Duration
 	// Brought is how many people they brought in who are still there.
 	Brought int
+	// Active is how many messages they sent in the last Window, as skua
+	// counts them (skua.check).
+	Active int
+	Window time.Duration
 	// Every is how often the rule earns an invite, or 0 for never: one
 	// each Every while they hold fewer than Hold unused.
 	Every time.Duration
@@ -32,11 +37,36 @@ type Rule struct {
 type Member struct {
 	Tenure  time.Duration
 	Brought int
+	// Active is their messages by window, as skua answered. A window
+	// missing is one she didn't answer, and a rule asking it is unknown.
+	Active map[time.Duration]int
 }
 
-// Holds is whether m meets r.
+// Known is whether m's inputs answer r: a rule asking for activity skua
+// didn't count is unknown, and left as it stands.
+func (r Rule) Known(m Member) bool {
+	if r.Active == 0 {
+		return true
+	}
+	_, ok := m.Active[r.Window]
+	return ok
+}
+
+// Holds is whether m meets r, as far as it is known.
 func (r Rule) Holds(m Member) bool {
-	return m.Tenure >= r.Tenure && m.Brought >= r.Brought
+	return r.Known(m) && m.Tenure >= r.Tenure && m.Brought >= r.Brought && m.Active[r.Window] >= r.Active
+}
+
+// Windows is every window rules ask skua about, shortest first.
+func Windows(rules []Rule) []time.Duration {
+	var out []time.Duration
+	for _, r := range rules {
+		if r.Active > 0 && !slices.Contains(out, r.Window) {
+			out = append(out, r.Window)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Pace is the rule that earns m invites: of those that hold and earn any,
@@ -52,22 +82,33 @@ func Pace(rules []Rule, m Member) (Rule, bool) {
 	return best, ok
 }
 
-// Next is the nearest role m doesn't hold yet by bringing people in, as a
-// line for /invite: "pate: 2 of 3 brought ▰▰▰▱▱", or "" for none.
-func Next(rules []Rule, m Member) string {
-	var next *Rule
-	for i, r := range rules {
-		if r.Role == "" || r.Brought == 0 || r.Holds(m) || m.Tenure < r.Tenure {
-			continue
+// Next is how close m is to the nearest role they don't hold yet, one line
+// for bringing people in and one for being active, for /invite:
+// "pate: 2 of 3 brought ▰▰▰▱▱", "elfenbein: 12 of 50 messages ▰▱▱▱▱".
+func Next(rules []Rule, m Member) []string {
+	var out []string
+	for _, kind := range []struct {
+		need func(Rule) int
+		has  func(Rule) int
+		what string
+	}{
+		{func(r Rule) int { return r.Brought }, func(Rule) int { return m.Brought }, "brought"},
+		{func(r Rule) int { return r.Active }, func(r Rule) int { return m.Active[r.Window] }, "messages"},
+	} {
+		var next *Rule
+		for i, r := range rules {
+			if r.Role == "" || kind.need(r) == 0 || !r.Known(m) || r.Holds(m) || m.Tenure < r.Tenure {
+				continue
+			}
+			if next == nil || kind.need(r) < kind.need(*next) {
+				next = &rules[i]
+			}
 		}
-		if next == nil || r.Brought < next.Brought {
-			next = &rules[i]
+		if next != nil {
+			out = append(out, fmt.Sprintf("%s: %d of %d %s %s", next.Role, kind.has(*next), kind.need(*next), kind.what, bar(kind.has(*next), kind.need(*next))))
 		}
 	}
-	if next == nil {
-		return ""
-	}
-	return fmt.Sprintf("%s: %d of %d brought %s", next.Role, m.Brought, next.Brought, bar(m.Brought, next.Brought))
+	return out
 }
 
 // bar is n of of in five cells (DESIGN.md's bar).

@@ -2,6 +2,8 @@ package invite
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +24,7 @@ func earning(t *testing.T) (*Module, *memory, *fleet) {
 	t.Helper()
 	m, s := setup()
 	f := m.discord.(*fleet)
-	f.roles = []discord.Role{{ID: 900, Name: "weiß"}, {ID: 901, Name: "pate"}, {ID: 902, Name: "mäzen"}}
+	f.roles = []discord.Role{{ID: 900, Name: "weiß"}, {ID: 901, Name: "pate"}, {ID: 902, Name: "mäzen"}, {ID: 903, Name: "elfenbein"}}
 	f.members[3] = []snowflake.ID{5, 50, 51, 52}
 	f.held = map[snowflake.ID][]snowflake.ID{5: {900}, 50: {900, 902}, 51: {900, 901}}
 	s.each[3] = 1
@@ -36,6 +38,7 @@ func earning(t *testing.T) (*Module, *memory, *fleet) {
 			{Tenure: 14 * day, Every: 30 * day, Hold: 1},
 			{Role: "pate", Brought: 3, Every: 14 * day, Hold: 3},
 			{Role: "mäzen", Brought: 10, Every: 7 * day, Hold: 5},
+			{Role: "elfenbein", Active: 50, Window: 30 * day},
 		}
 	})
 	return m, s, f
@@ -102,5 +105,62 @@ func TestEarnedPanel(t *testing.T) {
 	s.each[3] = 0
 	if text, _, _ := run(t, m, as("5", false)); !strings.Contains(text, "haven't let members make links") {
 		t.Fatal(text)
+	}
+}
+
+// hub is skua over the hub: how many messages each member sent, or err.
+type hub struct {
+	active map[string]int
+	err    error
+	asked  []string
+}
+
+func (h *hub) Call(_ context.Context, method string, in, out any) error {
+	b, _ := json.Marshal(in)
+	h.asked = append(h.asked, method+" "+string(b))
+	if h.err != nil {
+		return h.err
+	}
+	b, _ = json.Marshal(map[string]any{"active": h.active})
+	return json.Unmarshal(b, out)
+}
+
+// Activity comes from skua; while she doesn't answer, the rules asking for
+// it give and take nothing.
+func TestEarnActive(t *testing.T) {
+	m, s, f := earning(t)
+	f.held[51] = append(f.held[51], 903)
+	s.earned[51] = store.Earned{Roles: []string{"pate", "elfenbein"}}
+
+	// No hub: elfenbein is neither given nor taken.
+	if err := m.earnIn(context.Background(), 3); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(f.taken, "3/51/903") || slices.ContainsFunc(f.given, func(g string) bool { return strings.HasSuffix(g, "/903") }) {
+		t.Fatalf("given %v, taken %v", f.given, f.taken)
+	}
+	// skua failing: the same.
+	h := &hub{err: errors.New("skua busy")}
+	m.Ask(h)
+	if err := m.earnIn(context.Background(), 3); err != nil || slices.Contains(f.taken, "3/51/903") {
+		t.Fatalf("taken %v %v", f.taken, err)
+	}
+	if len(h.asked) != 1 || h.asked[0] != `skua.check {"guild":"3","days":30,"users":["5","50","51"]}` {
+		t.Fatalf("asked %q", h.asked)
+	}
+	// skua answering: 5 sent 60 and is given elfenbein, 51 sent 10 and
+	// loses the elfenbein cygnet gave.
+	h.err, h.active = nil, map[string]int{"5": 60, "51": 10}
+	if err := m.earnIn(context.Background(), 3); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.given, "3/5/903") || !slices.Contains(f.taken, "3/51/903") || slices.Contains(s.earned[51].Roles, "elfenbein") {
+		t.Fatalf("given %v, taken %v, 51 %+v", f.given, f.taken, s.earned[51])
+	}
+	// The panel says how close 5 is, by skua's count.
+	h.active = map[string]int{"5": 12}
+	text, _, err := run(t, m, as("5", false))
+	if err != nil || !strings.Contains(text, "elfenbein: 12 of 50 messages") {
+		t.Fatalf("%q %v", text, err)
 	}
 }
