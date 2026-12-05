@@ -301,7 +301,8 @@ func TestArriveTracesTheCause(t *testing.T) {
 	}
 }
 
-// A member already in who spends a code doesn't leave it pending forever.
+// A member already in untraced who spends a code doesn't leave it pending
+// forever, and is traced to it from then.
 func TestArriveWhileInSettlesTheCode(t *testing.T) {
 	const guild, owner = 806, 1
 	s, ctx := codes(t, guild), context.Background()
@@ -314,11 +315,14 @@ func TestArriveWhileInSettlesTheCode(t *testing.T) {
 	if _, err := s.Spend(ctx, hash("y"), 7, t0); err != nil {
 		t.Fatal(err)
 	}
-	if sp, err := s.Arrive(ctx, guild, 7, t0.Add(time.Minute)); err != nil || sp != 0 {
+	if sp, err := s.Arrive(ctx, guild, 7, t0.Add(time.Minute)); err != nil || sp != owner {
 		t.Fatalf("arrive: %d %v", sp, err)
 	}
 	if p, _ := pending(s, guild, t0.Add(-time.Hour)); len(p) != 0 {
 		t.Fatalf("pending: %+v", p)
+	}
+	if by, _ := s.Traced(ctx, guild, 7); !by {
+		t.Fatal("not traced to the code they spent")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -117,14 +118,18 @@ func discordOAuth(t *testing.T) *[]string {
 }
 
 // door is a Door that lets everyone in, added when given a token, and
-// records who.
+// records who. Another test's server, a store test's launch flowing in the
+// same database, is none of its business.
 type door struct {
 	mu   sync.Mutex
 	in   map[snowflake.ID]string
 	fail error
 }
 
-func (d *door) let(_ context.Context, _, user snowflake.ID, token string) (bool, string, error) {
+func (d *door) let(_ context.Context, g, user snowflake.ID, token string) (bool, string, error) {
+	if g != guild {
+		return false, "", errors.New("another test's server")
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.fail != nil {
@@ -283,5 +288,41 @@ func TestValvePanel(t *testing.T) {
 	m.tick(ctx, t0)
 	if text := pressed(t, m, id); !strings.Contains(text, "wave") || !strings.Contains(text, "let in 1 person, 0 of them here") {
 		t.Fatalf("after a wave: %s", text)
+	}
+}
+
+// Someone a wave lets in who is already in the server untraced is let in
+// by the valve, without a token or a visit to their page, and only once.
+func TestValveLetsInWhoIsAlreadyIn(t *testing.T) {
+	m, _ := running(t)
+	ctx := context.Background()
+	d := &door{}
+	m.Let(d.let, "secret")
+	if err := m.store.Register(ctx, "silcord", guild, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []snowflake.ID{200, 201} {
+		if _, err := m.store.Join(ctx, "silcord", u, "", nil, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool, err := store.Open(ctx, os.Getenv("CYGNET_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := store.NewCodes(pool).Arrive(ctx, guild, 200, t0); err != nil {
+		t.Fatal(err)
+	}
+	_ = m.store.Valve(ctx, "silcord", 5, false, owner, t0)
+	_ = m.store.SetStage(ctx, "silcord", store.StageOpen, owner, t0)
+	m.tick(ctx, t0)
+	if tok, ok := d.in[200]; !ok || tok != "" || len(d.in) != 1 {
+		t.Fatalf("let in %v", d.in)
+	}
+	delete(d.in, 200)
+	m.tick(ctx, t0.Add(time.Minute))
+	if len(d.in) != 0 {
+		t.Fatalf("let in again %v", d.in)
 	}
 }
