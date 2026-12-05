@@ -182,6 +182,31 @@ func (s *Launches) LetIn(ctx context.Context, name string, user, admin snowflake
 	})
 }
 
+// TurnAway takes user off the line by hand, by admin, before a wave lets
+// them in, and takes back every invite of theirs nobody used. It refuses
+// with ErrNotOnList or ErrLetIn.
+func (s *Launches) TurnAway(ctx context.Context, name string, user, admin snowflake.ID, now time.Time) error {
+	return s.commit(ctx, name, func(tx pgx.Tx, add func(entry) error) error {
+		var admitted *time.Time
+		err := tx.QueryRow(ctx, "select admitted from line where launch = $1 and user_id = $2 for update", name, int64(user)).Scan(&admitted)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotOnList
+		case err != nil:
+			return err
+		case admitted != nil:
+			return ErrLetIn
+		}
+		if _, err := tx.Exec(ctx, "delete from line where launch = $1 and user_id = $2", name, int64(user)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "update code set revoked = $3 where launch = $1 and owner_id = $2 and spent_by is null and revoked is null", name, int64(user), now); err != nil {
+			return err
+		}
+		return add(entry{kind: "turn away", actor: s.Who(admin), subject: s.Who(user), at: now})
+	})
+}
+
 // Sealed is up to n people let in who left a sealed sign in, in place
 // order: the ones cygnet adds herself.
 func (s *Launches) Sealed(ctx context.Context, name string, n int) ([]snowflake.ID, error) {
