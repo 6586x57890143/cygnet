@@ -211,7 +211,10 @@ type fleet struct {
 	on      []snowflake.ID // the channel each invite opened on
 	texts   []discord.GuildChannel
 	roles   []discord.Role
-	given   []string // roles given, "guild/user/role"
+	given   []string                        // roles given, "guild/user/role"
+	held    map[snowflake.ID][]snowflake.ID // each member's roles, by user
+	dmErr   error                           // a dm answers with it
+	dms     map[snowflake.ID][]discord.MessageCreate
 }
 
 func (f *fleet) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
@@ -238,7 +241,7 @@ func (f *fleet) GetMember(guild, user snowflake.ID, _ ...rest.RequestOpt) (*disc
 		return nil, f.fail
 	}
 	if slices.Contains(f.members[guild], user) {
-		return &discord.Member{User: discord.User{ID: user, Username: fmt.Sprint("user", user)}, JoinedAt: &joinedAt}, nil
+		return &discord.Member{User: discord.User{ID: user, Username: fmt.Sprint("user", user)}, JoinedAt: &joinedAt, RoleIDs: f.held[user]}, nil
 	}
 	return nil, &rest.Error{Code: rest.JSONErrorCodeUnknownMember}
 }
@@ -583,7 +586,7 @@ func TestRefusals(t *testing.T) {
 
 func TestModule(t *testing.T) {
 	m, _ := setup()
-	if m.Name() != "invite" || m.Perms() == 0 || m.Want().Required == 0 || m.Help().About == "" || len(m.Components()) != 1 {
+	if m.Name() != "invite" || m.Perms() == 0 || m.Want().Required == 0 || m.Help().About == "" || len(m.Components()) != 2 || m.Components()[1].ID != askID {
 		t.Fatal("module shape")
 	}
 	c := m.Commands()[0]

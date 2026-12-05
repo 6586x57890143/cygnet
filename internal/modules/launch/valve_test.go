@@ -326,3 +326,55 @@ func TestValveLetsInWhoIsAlreadyIn(t *testing.T) {
 		t.Fatalf("let in again %v", d.in)
 	}
 }
+
+// lobbyPress is user pressing the lobby card's join the line, and what
+// they're told.
+func lobbyPress(t *testing.T, m *Module, user string) (string, error) {
+	t.Helper()
+	e, sent := coretest.Button(t, lobbyID, func(p map[string]any) {
+		p["member"].(map[string]any)["user"] = map[string]any{"id": user, "username": "u"}
+	})
+	if err := m.lobby(context.Background(), e); err != nil {
+		return "", err
+	}
+	return (*sent)[0].Content, nil
+}
+
+// Someone in the lobby gets on the line from the card, is told where they
+// stand when they press again, and is turned away once it's closed.
+func TestLobbyJoinsTheLine(t *testing.T) {
+	m, _ := running(t)
+	ctx := context.Background()
+	if _, err := lobbyPress(t, m, "200"); err == nil || !strings.Contains(err.Error(), "no line") {
+		t.Fatalf("no launch: %v", err)
+	}
+	if err := m.store.Register(ctx, "silcord", guild, t0); err != nil {
+		t.Fatal(err)
+	}
+	if said, err := lobbyPress(t, m, "200"); err != nil || !strings.HasPrefix(said, "✓ you're on the line at #1") {
+		t.Fatalf("%q %v", said, err)
+	}
+	if said, _ := lobbyPress(t, m, "200"); !strings.Contains(said, "#1 in line") {
+		t.Fatal(said)
+	}
+	young := snowflake.New(t0.Add(-time.Hour)).String()
+	if _, err := lobbyPress(t, m, young); err == nil || !strings.Contains(err.Error(), "30 days") {
+		t.Fatalf("a new account: %v", err)
+	}
+	_ = m.store.Valve(ctx, "silcord", 5, false, owner, t0)
+	_ = m.store.SetStage(ctx, "silcord", store.StageOpen, owner, t0)
+	if _, err := lobbyPress(t, m, "201"); err == nil || !strings.Contains(err.Error(), "ask someone inside") {
+		t.Fatalf("joining once open: %v", err)
+	}
+	m.tick(ctx, t0)
+	if said, _ := lobbyPress(t, m, "200"); !strings.Contains(said, "your wave came") {
+		t.Fatal(said)
+	}
+	_ = m.store.SetStage(ctx, "silcord", store.StageClosed, owner, t0)
+	if _, err := lobbyPress(t, m, "201"); err == nil || !strings.Contains(err.Error(), "closed just now") {
+		t.Fatalf("joining once closed: %v", err)
+	}
+	if _, err := lobbyPress(t, New(nil, nil, known, admin, nil), "201"); err == nil {
+		t.Fatal("no store, joined")
+	}
+}

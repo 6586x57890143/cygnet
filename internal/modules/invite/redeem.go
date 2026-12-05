@@ -364,11 +364,7 @@ func (m *Module) arrive(ctx context.Context, guild, user snowflake.ID, at time.T
 // can't trace is left in the lobby (SPEC.md, Principles 11). A direct add
 // and its gateway event both come here; Discord takes the second as done.
 func (m *Module) welcome(ctx context.Context, guild, user snowflake.ID) {
-	if m.base == nil {
-		return
-	}
-	name := m.base(guild)
-	if name == "" {
+	if m.base == nil || m.base(guild) == "" {
 		return
 	}
 	traced, err := m.store.Traced(ctx, guild, user)
@@ -378,26 +374,41 @@ func (m *Module) welcome(ctx context.Context, guild, user snowflake.ID) {
 		}
 		return
 	}
-	r := m.discord.Rest()
-	roles, err := r.GetRoles(guild, rest.WithCtx(ctx))
+	role, err := m.baseRole(ctx, guild)
+	if err == nil && role == 0 {
+		err = errors.New("the layout's base role isn't here; apply the layout")
+	}
 	if err != nil {
 		m.log.Warn("giving a join its role", "guild", guild, "err", err)
-		return
-	}
-	i := slices.IndexFunc(roles, func(role discord.Role) bool { return !role.Managed && strings.EqualFold(role.Name, name) })
-	if i < 0 {
-		m.log.Warn("giving a join its role", "guild", guild, "err", "the layout's base role isn't here; apply the layout")
 		return
 	}
 	if err := m.guard.Allow(guild, guard.RoleGive); err != nil {
 		m.log.Warn("giving a join its role", "guild", guild, "err", err)
 		return
 	}
-	err = r.AddMemberRole(guild, user, roles[i].ID, rest.WithCtx(ctx), rest.WithReason("cygnet: let in by a code or a wave"))
+	err = m.discord.Rest().AddMemberRole(guild, user, role, rest.WithCtx(ctx), rest.WithReason("cygnet: let in by a code or a wave"))
 	m.guard.Report(guild, struggling(err))
 	if err != nil {
 		m.log.Warn("giving a join its role", "guild", guild, "err", err)
 	}
+}
+
+// baseRole is guild's base role, the one whoever is let in holds, or 0
+// when it keeps none or hasn't made it yet.
+func (m *Module) baseRole(ctx context.Context, guild snowflake.ID) (snowflake.ID, error) {
+	if m.base == nil || m.base(guild) == "" {
+		return 0, nil
+	}
+	name := m.base(guild)
+	roles, err := m.discord.Rest().GetRoles(guild, rest.WithCtx(ctx))
+	if err != nil {
+		return 0, err
+	}
+	i := slices.IndexFunc(roles, func(role discord.Role) bool { return !role.Managed && strings.EqualFold(role.Name, name) })
+	if i < 0 {
+		return 0, nil
+	}
+	return roles[i].ID, nil
 }
 
 // read checks a call is the Worker's and decodes its body into v, and the

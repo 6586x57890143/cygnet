@@ -93,6 +93,9 @@ type Module struct {
 	// base is the role, by name, a traced join into a server is given, or
 	// "" for none: the base of the layout provision keeps there.
 	base func(guild snowflake.ID) string
+	// asks is when each asker last asked someone inside, by their ID.
+	// ponytail: in memory, so a restart lets everyone ask again at once.
+	asks sync.Map
 }
 
 func New(s Store, d Discord, edge string, admin func(discord.Interaction) bool, g *guard.Guard, log *slog.Logger) *Module {
@@ -133,7 +136,7 @@ func (*Module) Help() core.Help {
 	return core.Help{
 		Color: brand.ColorPrimary,
 		Line:  "links that bring one person each into the server",
-		About: "/invite shows the links you made for this server and who used each, makes a new one and takes back one nobody used. a link lets one person in and works for 48h; one taken back or run out unused is yours to make again. install cygnet on your account and /invite works from any dm or server. admins set how many links each member may have on the same panel, and have no limit themselves. the tree shows them everyone who joined since cygnet watched and whose link brought them in",
+		About: "/invite shows the links you made for this server and who used each, makes a new one and takes back one nobody used. a link lets one person in and works for 48h; one taken back or run out unused is yours to make again. install cygnet on your account and /invite works from any dm or server. admins set how many links each member may have on the same panel, and have no limit themselves. the tree shows them everyone who joined since cygnet watched and whose link brought them in. someone in a server's lobby can ask a member inside from the lobby card: cygnet asks them in a dm, and a yes spends one of their links and lets them in there and then",
 	}
 }
 
@@ -155,7 +158,7 @@ func (m *Module) Commands() []core.Command {
 }
 
 func (m *Module) Components() []core.Component {
-	return []core.Component{{ID: id, Run: m.click}}
+	return []core.Component{{ID: id, Run: m.click}, {ID: askID, Run: m.ask}}
 }
 
 var errOffline = core.Tell("cygnet isn't connected to cygnet.lol yet, so links have nowhere to go; ask an admin")
