@@ -359,7 +359,7 @@ func run(log *slog.Logger) error {
 				return p.Earn(guild)
 			}
 			return nil
-		}))
+		}).Ask(fleet))
 		all = append(all, inv.Load())
 		// A launch's waves come in by invite's way in: added with the
 		// person's own sign in, or an invite only they can take.

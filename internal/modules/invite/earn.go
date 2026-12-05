@@ -31,6 +31,18 @@ const (
 	page = 1000
 )
 
+// Asker is the hub, for asking a bird: skua.check, for activity.
+type Asker interface {
+	Call(ctx context.Context, method string, in, out any) error
+}
+
+// Ask gives the module the hub, so rules can ask skua how active members
+// are. Without it those rules wait.
+func (m *Module) Ask(a Asker) *Module {
+	m.hub = a
+	return m
+}
+
 // Earn sets where a server's rules come from: main wires it to provision,
 // as modules don't import each other.
 func (m *Module) Earn(rules func(guild snowflake.ID) []earn.Rule) *Module {
@@ -90,26 +102,97 @@ func (m *Module) earnIn(ctx context.Context, guild snowflake.ID) error {
 	if err != nil {
 		return err
 	}
-	now := m.now()
+	var in []discord.Member
 	for after := snowflake.ID(0); ; {
 		mems, err := m.discord.Rest().GetMembers(guild, page, after, rest.WithCtx(ctx))
 		if err != nil {
 			return err
 		}
 		for _, mem := range mems {
-			if mem.User.Bot || base != 0 && !slices.Contains(mem.RoleIDs, base) {
-				continue
-			}
-			in := earn.Member{Tenure: now.Sub(m.joined(mem)), Brought: brought[mem.User.ID]}
-			if err := m.earnFor(ctx, guild, mem, rules, roles, in, earned[mem.User.ID], each, now); err != nil {
-				return err
+			if !mem.User.Bot && (base == 0 || slices.Contains(mem.RoleIDs, base)) {
+				in = append(in, mem)
 			}
 		}
 		if len(mems) < page {
-			return nil
+			break
 		}
 		after = mems[len(mems)-1].User.ID
 	}
+	ids := make([]snowflake.ID, len(in))
+	for i, mem := range in {
+		ids[i] = mem.User.ID
+	}
+	active := m.active(ctx, guild, earn.Windows(rules), ids)
+	now := m.now()
+	for _, mem := range in {
+		u := mem.User.ID
+		member := earn.Member{Tenure: now.Sub(m.joined(mem)), Brought: brought[u], Active: active[u]}
+		if err := m.earnFor(ctx, guild, mem, rules, roles, member, earned[u], each, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// skuaCheck is the activity check skua answers (skua.check), and checkAsk
+// how many members one ask names.
+const (
+	skuaCheck = "skua.check"
+	checkAsk  = 1000
+	// panelAsk is how long the panel waits on skua.
+	panelAsk = time.Second
+)
+
+// active is how many messages each of users sent in guild over each of
+// windows, as skua counts them. A window she doesn't answer, unlinked, off
+// in that server or still reading it, is left out, and its rules wait.
+func (m *Module) active(ctx context.Context, guild snowflake.ID, windows []time.Duration, users []snowflake.ID) map[snowflake.ID]map[time.Duration]int {
+	out := map[snowflake.ID]map[time.Duration]int{}
+	if m.hub == nil {
+		return out
+	}
+	for _, w := range windows {
+		got, err := m.check(ctx, guild, w, users)
+		if err != nil {
+			m.log.Info("skua didn't count activity; its rules wait", "guild", guild, "err", err)
+			continue
+		}
+		for _, u := range users {
+			if out[u] == nil {
+				out[u] = map[time.Duration]int{}
+			}
+			out[u][w] = got[u]
+		}
+	}
+	return out
+}
+
+// check asks skua how many messages each of users sent in guild over w,
+// checkAsk at a time.
+func (m *Module) check(ctx context.Context, guild snowflake.ID, w time.Duration, users []snowflake.ID) (map[snowflake.ID]int, error) {
+	got := map[snowflake.ID]int{}
+	for chunk := range slices.Chunk(users, checkAsk) {
+		ask := struct {
+			Guild string   `json:"guild"`
+			Days  int      `json:"days"`
+			Users []string `json:"users"`
+		}{Guild: guild.String(), Days: int(w / (24 * time.Hour))}
+		for _, u := range chunk {
+			ask.Users = append(ask.Users, u.String())
+		}
+		var ans struct {
+			Active map[string]int `json:"active"`
+		}
+		if err := m.hub.Call(ctx, skuaCheck, ask, &ans); err != nil {
+			return nil, err
+		}
+		for u, n := range ans.Active {
+			if id, err := snowflake.Parse(u); err == nil {
+				got[id] = n
+			}
+		}
+	}
+	return got, nil
 }
 
 // earnFor holds mem to rules: their roles, then their invites.
@@ -118,7 +201,7 @@ func (m *Module) earnFor(ctx context.Context, guild snowflake.ID, mem discord.Me
 	gave := slices.Clone(e.Roles)
 	for _, r := range rules {
 		role, ok := roles[strings.ToLower(r.Role)]
-		if r.Role == "" || !ok {
+		if r.Role == "" || !ok || !r.Known(in) {
 			continue
 		}
 		has, mine := slices.Contains(mem.RoleIDs, role), slices.Contains(gave, r.Role)
@@ -172,19 +255,24 @@ func (m *Module) setRole(ctx context.Context, guild, user, role snowflake.ID, gi
 	return err == nil
 }
 
-// next is the nearest role user can earn in guild by bringing people in,
-// as a line for their panel, or "" for none.
-func (m *Module) next(ctx context.Context, guild, user snowflake.ID, now time.Time) (string, error) {
+// next is how close user is to the next roles they can earn in guild, as
+// lines for their panel. skua is asked about them alone, briefly: the panel
+// can't wait on her, and a line she doesn't answer in time is left out.
+func (m *Module) next(ctx context.Context, guild, user snowflake.ID, now time.Time) ([]string, error) {
 	if m.rules == nil || len(m.rules(guild)) == 0 {
-		return "", nil
+		return nil, nil
 	}
 	mem, err := m.member(ctx, guild, user)
 	if err != nil || mem == nil {
-		return "", err
+		return nil, err
 	}
 	brought, err := m.store.Brought(ctx, guild)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return earn.Next(m.rules(guild), earn.Member{Tenure: now.Sub(m.joined(*mem)), Brought: brought[user]}), nil
+	rules := m.rules(guild)
+	actx, cancel := context.WithTimeout(ctx, panelAsk)
+	defer cancel()
+	active := m.active(actx, guild, earn.Windows(rules), []snowflake.ID{user})
+	return earn.Next(rules, earn.Member{Tenure: now.Sub(m.joined(*mem)), Brought: brought[user], Active: active[user]}), nil
 }

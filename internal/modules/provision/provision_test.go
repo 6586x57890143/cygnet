@@ -301,7 +301,7 @@ func TestBase(t *testing.T) {
 	if m.Base(guild) != "weiß" || m.Base(9) != "" || m.Base(8) != "" {
 		t.Fatalf("base %q %q %q", m.Base(guild), m.Base(9), m.Base(8))
 	}
-	if len(m.Earn(guild)) != 3 || m.Earn(9) != nil || m.Earn(8) != nil {
+	if len(m.Earn(guild)) != 6 || m.Earn(9) != nil || m.Earn(8) != nil {
 		t.Fatalf("earn %v %v %v", m.Earn(guild), m.Earn(9), m.Earn(8))
 	}
 }
