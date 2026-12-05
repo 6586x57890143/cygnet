@@ -153,7 +153,7 @@ func TestPostPicker(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(ids, " "); got != "provision-age:weiss:adult provision-age:weiss:minor provision-choose:weiss:0 provision-choose:weiss:1 provision-choose:weiss:2 provision-choose:weiss:3 provision-choose:weiss:clear" {
+	if got := strings.Join(ids, " "); got != "provision-age:weiss:minor provision-age:weiss:adult provision-choose:weiss:0 provision-choose:weiss:1 provision-choose:weiss:2 provision-choose:weiss:3 provision-choose:weiss:clear" {
 		t.Fatalf("the lobby card's controls: %s", got)
 	}
 	if _, err := pressOn(t, module(nil), g, postID+":flock", "5"); err == nil {
