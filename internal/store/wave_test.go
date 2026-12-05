@@ -168,3 +168,49 @@ func hasLaunch(ls []Launch, name string) bool {
 }
 
 func snowflakeOf(u int64) snowflake.ID { return snowflake.ID(u) }
+
+// Someone already in the server some other way, untraced, whom a wave lets
+// in is Inside until they're recorded as let in, and then traced to their
+// wave with the time they really joined.
+func TestInsideTracesWhoWasAlreadyIn(t *testing.T) {
+	const guild = 921
+	s, _ := launches(t, "ins", guild)
+	ctx := context.Background()
+	c := &Codes{s.pool}
+	line(t, s, "ins", 1, 101, 102, 103)
+	for _, u := range []int64{101, 103} {
+		if _, err := c.Arrive(ctx, guild, snowflakeOf(u), t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.Inside(ctx, "ins"); err != nil || len(got) != 0 {
+		t.Fatalf("inside before a wave: %v %v", got, err)
+	}
+	if err := s.SetStage(ctx, "ins", StageOpen, admin, t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Admit(ctx, "ins", 2, "two", t0); err != nil {
+		t.Fatal(err)
+	}
+	// 101 is in and let in; 102 is let in but not here; 103 isn't let in.
+	got, err := s.Inside(ctx, "ins")
+	if err != nil || len(got) != 1 || got[0] != 101 {
+		t.Fatalf("inside: %v %v", got, err)
+	}
+	if _, err := c.Arrive(ctx, guild, 101, t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if by, err := c.Traced(ctx, guild, 101); err != nil || !by {
+		t.Fatalf("traced %v %v", by, err)
+	}
+	if got, _ := s.Inside(ctx, "ins"); len(got) != 0 {
+		t.Fatalf("still inside once traced: %v", got)
+	}
+	if by, _ := c.Traced(ctx, guild, 103); by {
+		t.Fatal("someone no wave let in is traced")
+	}
+	tree, _ := c.Tree(ctx, guild)
+	if len(tree) != 2 || tree[0].User != 101 || !tree[0].At.Equal(t0) {
+		t.Fatalf("tree: %+v", tree)
+	}
+}

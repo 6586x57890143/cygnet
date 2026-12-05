@@ -86,6 +86,9 @@ type Module struct {
 	// it once.
 	joins   joins
 	flowing sync.Once
+	// inside is who letInside has tried since boot, so a member who left
+	// unseen isn't sent an invite every minute.
+	inside sync.Map
 }
 
 func New(edge *Edge, s *store.Launches, guild func(snowflake.ID) (discord.Guild, bool), admin func(discord.Interaction) bool, log *slog.Logger) *Module {

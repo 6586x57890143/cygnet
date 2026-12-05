@@ -178,10 +178,12 @@ func (s *Codes) Spend(ctx context.Context, hash []byte, user snowflake.ID, now t
 
 // Arrive records user joining guild at at, caused by the code they spent
 // there and haven't arrived by yet, or else the launch wave that let them
-// in, or untraced if there is neither: the cause is read, never guessed. A member already recorded as in keeps
-// their row, so a direct add and its gateway event record one join; a code
-// they spent meanwhile is marked arrived, so it isn't pending forever. It
-// returns who vouched for them, or 0.
+// in, or untraced if there is neither: the cause is read, never guessed. A
+// member already recorded as in by a cause keeps their row, so a direct add
+// and its gateway event record one join; a code they spent meanwhile is
+// marked arrived, so it isn't pending forever. One recorded as in untraced,
+// who came some other way before cygnet let them in, takes the cause they
+// have now. It returns who vouched for them, or 0.
 func (s *Codes) Arrive(ctx context.Context, guild, user snowflake.ID, at time.Time) (snowflake.ID, error) {
 	var sponsor *int64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -190,12 +192,12 @@ func (s *Codes) Arrive(ctx context.Context, guild, user snowflake.ID, at time.Ti
 		if err := lock(ctx, tx, "arrive ", guild, " ", user); err != nil {
 			return err
 		}
-		var in bool
-		if err := tx.QueryRow(ctx, "select exists (select 1 from joined where guild_id = $1 and user_id = $2 and left_at is null)",
-			int64(guild), int64(user)).Scan(&in); err != nil {
+		var traced bool
+		if err := tx.QueryRow(ctx, "select exists (select 1 from joined where guild_id = $1 and user_id = $2 and left_at is null and (code is not null or wave is not null))",
+			int64(guild), int64(user)).Scan(&traced); err != nil {
 			return err
 		}
-		if in {
+		if traced {
 			_, err := tx.Exec(ctx, "update code set arrived = $3 where guild_id = $1 and spent_by = $2 and arrived is null",
 				int64(guild), int64(user), at)
 			return err
@@ -218,7 +220,7 @@ func (s *Codes) Arrive(ctx context.Context, guild, user snowflake.ID, at time.Ti
 			}
 		}
 		_, err = tx.Exec(ctx, `insert into joined (guild_id, user_id, at, code, sponsor, wave) values ($1, $2, $3, $4, $5, $6)
-			on conflict (guild_id, user_id) do update set at = excluded.at, code = excluded.code, sponsor = excluded.sponsor, wave = excluded.wave, left_at = null`,
+			on conflict (guild_id, user_id) do update set at = case when joined.left_at is null then joined.at else excluded.at end, code = excluded.code, sponsor = excluded.sponsor, wave = excluded.wave, left_at = null`,
 			int64(guild), int64(user), at, hash, sponsor, wave)
 		return err
 	})

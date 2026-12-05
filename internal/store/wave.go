@@ -158,6 +158,20 @@ func (s *Launches) Sealed(ctx context.Context, name string, n int) ([]snowflake.
 	})
 }
 
+// Inside is everyone let in who were already in the launch's server
+// some other way, untraced: nobody needs to add them, only to say they're
+// let in, which gives them the server's base role.
+func (s *Launches) Inside(ctx context.Context, name string) ([]snowflake.ID, error) {
+	rows, _ := s.pool.Query(ctx, `select l.user_id from line l join launch x on x.name = l.launch
+		join joined j on j.guild_id = x.guild_id and j.user_id = l.user_id
+		where l.launch = $1 and l.admitted is not null and j.left_at is null and j.code is null and j.wave is null
+		order by l.place`, name)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (snowflake.ID, error) {
+		var u int64
+		return snowflake.ID(u), row.Scan(&u)
+	})
+}
+
 // Unseal takes user's sealed sign in, once: whoever takes it is the only
 // one who has it, and it's gone from the line whatever they do with it.
 func (s *Launches) Unseal(ctx context.Context, name string, user snowflake.ID, now time.Time) ([]byte, error) {
