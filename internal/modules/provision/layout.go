@@ -202,7 +202,7 @@ var weiss = Layout{
 	Lobby: &Lobby{
 		Channel: "lobby",
 		Art:     "https://cygnet.lol/art/meadow-og.gif?v=1",
-		About:   "a fresh, list based, invite-only community\napolitical, celebrating european culture and heritage\n-# 18+ only; join the line and wait for your wave, or ask someone you know inside to bring you in",
+		About:   "a fresh, list based, invite-only community\napolitical, celebrating european culture and heritage\n-# join the line and wait for your wave, or ask someone you know inside to bring you in",
 		Adults:  true,
 	},
 	Roles: append([]Role{
