@@ -26,8 +26,8 @@ func ways() discord.ActionRowComponent {
 // age is the age question on an adults only lobby card.
 func age(l string) discord.ActionRowComponent {
 	return discord.NewActionRow(
-		discord.NewPrimaryButton("i'm 18 or older", ageID+":"+l+":adult"),
-		discord.NewSecondaryButton("i'm under 18", ageID+":"+l+":minor"),
+		discord.NewPrimaryButton("i'm under 18", ageID+":"+l+":minor"),
+		discord.NewSecondaryButton("i'm 18 or older", ageID+":"+l+":adult"),
 	)
 }
 
