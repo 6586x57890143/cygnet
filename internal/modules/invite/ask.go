@@ -177,11 +177,9 @@ func (m *Module) answer(ctx context.Context, e *events.ComponentInteractionCreat
 	case slices.Contains(theirs.RoleIDs, role):
 		return say(brand.ColorOK, fmt.Sprintf("✓ <@%d> is in already", asker))
 	}
-	limit := -1
-	if g.OwnerID != giver {
-		if limit, err = m.store.Each(ctx, g.ID); err != nil {
-			return err
-		}
+	limit, err := m.limit(ctx, g.ID, giver, g.OwnerID == giver)
+	if err != nil {
+		return err
 	}
 	_, hash := newCode()
 	now := m.now()

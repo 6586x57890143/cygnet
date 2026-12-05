@@ -54,6 +54,8 @@ const (
 	RolePick
 	// RoleGive is the base role given to someone cygnet let in.
 	RoleGive
+	// RoleEarn is a role given or taken away by a server's earning rules.
+	RoleEarn
 	// MemberBan is someone banned for saying they're under 18 on an
 	// adults only lobby card.
 	MemberBan
@@ -83,6 +85,9 @@ var caps = [opCount]int64{
 	RolePick: 600,
 	// A launch's waves let in hundreds an hour; each is given its role.
 	RoleGive: 600,
+	// The hourly sweep gives what was earned since the last: a handful,
+	// a few hundred the first time rules meet a server.
+	RoleEarn: 600,
 	// A few an hour on a busy day; more is someone pressing for others.
 	MemberBan: 30,
 }

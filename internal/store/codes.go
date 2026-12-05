@@ -296,3 +296,76 @@ func (s *Codes) SetEach(ctx context.Context, guild snowflake.ID, n int) error {
 		int64(guild), n)
 	return err
 }
+
+// Brought is how many people each member of guild brought in who are still
+// there: by a code of theirs into the server, or by their invite onto its
+// launch's line.
+func (s *Codes) Brought(ctx context.Context, guild snowflake.ID) (map[snowflake.ID]int, error) {
+	rows, _ := s.pool.Query(ctx, `select sponsor, count(*) from (
+			select distinct j.user_id, coalesce(j.sponsor, c.owner_id) as sponsor from joined j
+			left join launch x on x.guild_id = j.guild_id
+			left join line l on l.launch = x.name and l.user_id = j.user_id
+			left join code c on c.hash = l.code
+			where j.guild_id = $1 and j.left_at is null
+		) t where sponsor is not null group by sponsor`, int64(guild))
+	out := map[snowflake.ID]int{}
+	var sponsor int64
+	var n int
+	_, err := pgx.ForEachRow(rows, []any{&sponsor, &n}, func() error {
+		out[snowflake.ID(sponsor)] = n
+		return nil
+	})
+	return out, err
+}
+
+// Earned is what a member earned in a server by its rules: invites on top
+// of its allowance, when the last came, and the roles cygnet gave them.
+type Earned struct {
+	Invites int
+	Last    time.Time
+	Roles   []string
+}
+
+// Earnings is what every member of guild earned, by member.
+func (s *Codes) Earnings(ctx context.Context, guild snowflake.ID) (map[snowflake.ID]Earned, error) {
+	rows, _ := s.pool.Query(ctx, "select user_id, invites, last_at, roles from earned where guild_id = $1", int64(guild))
+	out := map[snowflake.ID]Earned{}
+	var user int64
+	var e Earned
+	var last *time.Time
+	_, err := pgx.ForEachRow(rows, []any{&user, &e.Invites, &last, &e.Roles}, func() error {
+		e.Last = time.Time{}
+		if last != nil {
+			e.Last = *last
+		}
+		out[snowflake.ID(user)] = e
+		return nil
+	})
+	return out, err
+}
+
+// Invites is how many invites user earned in guild.
+func (s *Codes) Invites(ctx context.Context, guild, user snowflake.ID) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, "select invites from earned where guild_id = $1 and user_id = $2", int64(guild), int64(user)).Scan(&n)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
+}
+
+// Earn gives user one more invite in guild, earned at now.
+func (s *Codes) Earn(ctx context.Context, guild, user snowflake.ID, now time.Time) error {
+	_, err := s.pool.Exec(ctx, `insert into earned (guild_id, user_id, invites, last_at) values ($1, $2, 1, $3)
+		on conflict (guild_id, user_id) do update set invites = earned.invites + 1, last_at = excluded.last_at`,
+		int64(guild), int64(user), now)
+	return err
+}
+
+// SetRoles keeps the roles cygnet gave user in guild by a rule.
+func (s *Codes) SetRoles(ctx context.Context, guild, user snowflake.ID, roles []string) error {
+	_, err := s.pool.Exec(ctx, `insert into earned (guild_id, user_id, roles) values ($1, $2, $3)
+		on conflict (guild_id, user_id) do update set roles = excluded.roles`,
+		int64(guild), int64(user), roles)
+	return err
+}
