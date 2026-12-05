@@ -160,16 +160,30 @@ func (m *Module) redeem(ctx context.Context, caller string, body json.RawMessage
 		return nil, err
 	}
 	now := m.now()
-	// Already in: by this code a moment ago (a retry), or some other way.
-	// Either way nothing is spent.
+	// Already in: by this code a moment ago (a retry), or by a cause cygnet
+	// holds, and nothing is spent. Someone in untraced, a join she can't
+	// trace waiting in the lobby, spends it to be let past the lobby.
 	mem, err := m.member(ctx, g.ID, user)
 	if err != nil {
 		return nil, err
 	}
 	if mem != nil {
-		if c.SpentBy == user {
-			m.arrive(ctx, g.ID, user, m.joined(*mem))
+		if c.SpentBy != user {
+			traced, err := m.store.Traced(ctx, g.ID, user)
+			if err != nil {
+				return nil, err
+			}
+			if traced || c.Owner == user {
+				return Redeemed{Guild: g.ID.String(), Added: true}, nil
+			}
+			if now.Sub(user.Time()) < minAge {
+				return nil, link.Err(link.Denied, Young)
+			}
+			if err := m.spend(ctx, hash, user, now); err != nil {
+				return nil, err
+			}
 		}
+		m.arrive(ctx, g.ID, user, m.joined(*mem))
 		return Redeemed{Guild: g.ID.String(), Added: true}, nil
 	}
 	if now.Sub(user.Time()) < minAge {
@@ -180,13 +194,20 @@ func (m *Module) redeem(ctx context.Context, caller string, body json.RawMessage
 	} else if !rest.IsJSONErrorCode(err, rest.JSONErrorCodeUnknownBan) {
 		return nil, err
 	}
-	switch _, err := m.store.Spend(ctx, hash, user, now); {
-	case errors.Is(err, store.ErrGone), errors.Is(err, store.ErrOwn):
-		return nil, link.Err(link.Denied, Gone)
-	case err != nil:
+	if err := m.spend(ctx, hash, user, now); err != nil {
 		return nil, err
 	}
 	return m.in(ctx, g, user, ask.Token)
+}
+
+// spend spends the code hash names for user, refused as Gone when it can't
+// be.
+func (m *Module) spend(ctx context.Context, hash []byte, user snowflake.ID, now time.Time) error {
+	_, err := m.store.Spend(ctx, hash, user, now)
+	if errors.Is(err, store.ErrGone) || errors.Is(err, store.ErrOwn) {
+		return link.Err(link.Denied, Gone)
+	}
+	return err
 }
 
 // Let lets user into guild by a cause cygnet already holds, a launch's
