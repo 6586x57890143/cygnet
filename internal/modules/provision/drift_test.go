@@ -285,3 +285,29 @@ func TestApplyKeeps(t *testing.T) {
 		t.Fatal("a fresh start kept what was left alone")
 	}
 }
+
+// Post sends another module's card to the kept layout's staff channel, and
+// says why when there's nowhere to send it.
+func TestPost(t *testing.T) {
+	m, g, ctx := module(nil), newGuild(), context.Background()
+	card := discord.NewContainer(discord.NewTextDisplay("new on the line"))
+	if err := m.Post(ctx, g, guild, card); !errors.Is(err, errNoLayout) {
+		t.Fatalf("no layout kept: %v", err)
+	}
+	m.kept.Store(guild, Kept{Layout: "gone"})
+	if err := m.Post(ctx, g, guild, card); !errors.Is(err, errNoLayout) {
+		t.Fatalf("a layout this build lacks: %v", err)
+	}
+	m.kept.Store(guild, Kept{Layout: "weiss"})
+	if err := m.Post(ctx, g, guild, card); !errors.Is(err, errNoReports) {
+		t.Fatalf("no staff channel: %v", err)
+	}
+	g.chans = append(g.chans, fakeChan{id: 80, name: "🦢│cygnet", typ: discord.ChannelTypeGuildText})
+	if err := m.Post(ctx, g, guild, card); err != nil || len(g.posts(80)) != 1 {
+		t.Fatalf("posted %v, %v", g.posts(80), err)
+	}
+	g.fail = map[string]error{"channels": errors.New("discord is down")}
+	if err := m.Post(ctx, g, guild, card); err == nil {
+		t.Fatal("a failed read went unsaid")
+	}
+}

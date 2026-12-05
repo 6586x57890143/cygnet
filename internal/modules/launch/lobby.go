@@ -58,6 +58,7 @@ func (m *Module) lobby(ctx context.Context, e *events.ComponentInteractionCreate
 		place, err := m.store.Join(ctx, l.Name, user, "", nil, now)
 		switch {
 		case err == nil:
+			m.announce(l.Name, user, "from the lobby card")
 			say = fmt.Sprintf("✓ you're on the line at #%d\n-# when your wave comes cygnet lets you in here; there's nothing else to do", place)
 		case errors.Is(err, store.ErrClosed) && l.Stage == store.StageOpen:
 			return core.Tell("the line is closed now that the server is open; ask someone inside to let you in")

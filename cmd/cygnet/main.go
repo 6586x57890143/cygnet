@@ -318,7 +318,14 @@ func run(log *slog.Logger) error {
 		}
 		g, ok := client.Caches.Guild(id)
 		return g.Guild, ok
-	}, func(i discord.Interaction) bool { return router.Admin(i) }, log).Flock(fleet))
+	}, func(i discord.Interaction) bool { return router.Admin(i) }, log).Flock(fleet).Report(func(ctx context.Context, guild snowflake.ID, card discord.ContainerComponent) error {
+		// Someone new on a line goes to the staff channel of the layout
+		// provision keeps there.
+		if client == nil {
+			return errors.New("not connected yet")
+		}
+		return prov.Load().Post(ctx, client.Rest, guild, card)
+	}))
 	// The key sealed sign ins are opened with (tools/sealkey): without it,
 	// nobody can ask to be added when their launch opens.
 	if k := os.Getenv("CYGNET_SEAL_KEY"); k != "" {
