@@ -61,12 +61,55 @@ func (p *Picker) roles() []Role {
 	return out
 }
 
+// A Lobby is the card in the channel whoever isn't let in yet sees: the
+// server's art, what it is, the ways in and the layout's picker, so they
+// can pick their role while they wait.
+type Lobby struct {
+	Channel string
+	// Art is the picture the card opens with, at a URL Discord fetches.
+	Art   string
+	About string
+	// Adults is whether the server is 18+: the card asks first, and bans
+	// whoever says they're under 18.
+	Adults bool
+}
+
+// The lobby's ways in are other modules' buttons, named by their custom
+// IDs: provision imports neither. launch puts the presser on the line,
+// invite asks someone inside for them.
+const (
+	joinLineID = "launch-lobby"
+	askID      = "invite-ask"
+)
+
+// card is the lobby as layout l posts it, carrying p's selects.
+func (b *Lobby) card(l string, p *Picker) discord.ContainerComponent {
+	parts := []discord.ContainerSubComponent{
+		discord.NewMediaGallery(discord.MediaGalleryItem{Media: discord.UnfurledMediaItem{URL: b.Art}}),
+		discord.NewTextDisplay(b.About),
+		ways(),
+	}
+	if b.Adults {
+		parts[2] = age(l)
+	}
+	if p != nil {
+		parts = append(parts, discord.NewSeparator(discord.SeparatorSpacingSizeSmall), discord.NewTextDisplay("**"+p.Title+"**\n"+p.About))
+		parts = append(parts, p.controls(l)...)
+	}
+	return discord.NewContainer(parts...).WithAccentColor(brand.ColorPrimary)
+}
+
 // chooseID is a picker card's controls: "provision-choose:<layout>:<menu>"
 // for each menu, "provision-choose:<layout>:clear" for the button.
 const chooseID = "provision-choose"
 
 // card is the picker as layout l posts it.
 func (p *Picker) card(l string) discord.ContainerComponent {
+	return brand.Card(brand.ColorPrimary, p.Title, "", p.About, p.controls(l)...)
+}
+
+// controls is the picker's selects and its clear button.
+func (p *Picker) controls(l string) []discord.ContainerSubComponent {
 	var extra []discord.ContainerSubComponent
 	for i, mn := range p.Menus {
 		opts := make([]discord.StringSelectMenuOption, len(mn.Choices))
@@ -75,8 +118,7 @@ func (p *Picker) card(l string) discord.ContainerComponent {
 		}
 		extra = append(extra, discord.NewActionRow(discord.NewStringSelectMenu(chooseID+":"+l+":"+strconv.Itoa(i), mn.Name, opts...)))
 	}
-	extra = append(extra, discord.NewActionRow(discord.NewSecondaryButton("clear mine", chooseID+":"+l+":clear")))
-	return brand.Card(brand.ColorPrimary, p.Title, "", p.About, extra...)
+	return append(extra, discord.NewActionRow(discord.NewSecondaryButton("clear mine", chooseID+":"+l+":clear")))
 }
 
 // choosePressed is a member picking on a picker card: the role they chose
@@ -153,16 +195,32 @@ func (m *Module) choosePressed(ctx context.Context, e *events.ComponentInteracti
 	return e.CreateMessage(discord.MessageCreate{Content: say, Flags: discord.MessageFlagEphemeral, AllowedMentions: core.NoPings()})
 }
 
-// postPicker is an admin posting layout l's picker in its channel.
+// postPicker is an admin posting layout l's picker in its channel, and its
+// lobby card, which carries the picker too, in the lobby.
 func (m *Module) postPicker(ctx context.Context, r Poster, guild snowflake.ID, channels []discord.GuildChannel, l Layout) string {
-	at, ok := state{channels: channels}.named(l.Picker.Channel)
-	if !ok {
-		return "! there's no #" + l.Picker.Channel + " yet; apply " + l.Name + " first"
+	type card struct {
+		what, channel string
+		card          discord.ContainerComponent
 	}
-	if err := m.post(ctx, r, guild, at, asPanel(l.Picker.card(l.Name))); err != nil {
-		return "! couldn't post it: " + refusal(err)
+	cards := []card{{"the " + l.Picker.Title + " card", l.Picker.Channel, l.Picker.card(l.Name)}}
+	if l.Lobby != nil {
+		cards = append(cards, card{"the lobby card", l.Lobby.Channel, l.Lobby.card(l.Name, l.Picker)})
 	}
-	return "✓ posted the " + l.Picker.Title + " card in #" + l.Picker.Channel
+	at := make([]snowflake.ID, len(cards))
+	for i, c := range cards {
+		var ok bool
+		if at[i], ok = (state{channels: channels}).named(c.channel); !ok {
+			return "! there's no #" + c.channel + " yet; apply " + l.Name + " first"
+		}
+	}
+	var said []string
+	for i, c := range cards {
+		if err := m.post(ctx, r, guild, at[i], asPanel(c.card)); err != nil {
+			return "! couldn't post " + c.what + ": " + refusal(err)
+		}
+		said = append(said, c.what+" in #"+c.channel)
+	}
+	return "✓ posted " + strings.Join(said, " and ")
 }
 
 // countries is weißcord's picker: Europe's countries in English, each

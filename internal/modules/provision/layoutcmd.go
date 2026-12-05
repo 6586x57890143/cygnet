@@ -41,6 +41,10 @@ func needs(l Layout) discord.Permissions {
 		// layout that has onboarding asks for it.
 		p |= discord.PermissionManageGuild
 	}
+	if l.Lobby != nil && l.Lobby.Adults {
+		// Whoever says they're under 18 is banned.
+		p |= discord.PermissionBanMembers
+	}
 	return p
 }
 

@@ -113,7 +113,7 @@ func (*Module) Help() core.Help {
 	return core.Help{
 		Color: brand.ColorPrimary,
 		Line:  "a page at cygnet.lol where people get in line",
-		About: "/launch opens this server's launch. the first time, you name its page and it lives at cygnet.lol/<name> with the server's name and picture, which follow the server when they change. after that the panel is the campaign: how many are on the list and in line, and the invites given and taken. gathering lets people get on the list, closed stops new sign ups and open means the server is open. release gives the next people in line their invites. every change lands in a ledger cygnet checks each time the panel opens. who's on the list is on the web, behind a discord sign in, for the server's owner only",
+		About: "/launch opens this server's launch. the first time, you name its page and it lives at cygnet.lol/<name> with the server's name and picture, which follow the server when they change. after that the panel is the campaign: how many are on the list and in line, and the invites given and taken. gathering lets people get on the list, closed stops new sign ups and open means the server is open. release gives the next people in line their invites. every change lands in a ledger cygnet checks each time the panel opens. who's on the list is on the web, behind a discord sign in, for the server's owner only. someone already in the server can join the line from the lobby card /provision posts, with no sign in, and when their wave comes cygnet lets them in there",
 	}
 }
 
@@ -130,7 +130,7 @@ func (m *Module) Commands() []core.Command {
 }
 
 func (m *Module) Components() []core.Component {
-	return []core.Component{{ID: id, Run: m.click}}
+	return []core.Component{{ID: id, Run: m.click}, {ID: lobbyID, Run: m.lobby}}
 }
 
 func (m *Module) Modals() []core.Modal {
