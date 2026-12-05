@@ -28,9 +28,10 @@ func (m *Module) Report(fn func(ctx context.Context, guild snowflake.ID, card di
 }
 
 // announce tells a launch's staff channel someone got on its line, how,
-// with a button to let them in by hand. It runs on its own, so the join
+// and why they want in when they said (quoted, "" for none), with a button
+// to let them in by hand. It runs on its own, so the join
 // never waits on Discord; a card that can't be posted is logged.
-func (m *Module) announce(launch string, user snowflake.ID, how string) {
+func (m *Module) announce(launch string, user snowflake.ID, how, why string) {
 	if m.report == nil {
 		return
 	}
@@ -54,8 +55,11 @@ func (m *Module) announce(launch string, user snowflake.ID, how string) {
 		if p.Here {
 			facts = append(facts, "in the server already")
 		}
-		card := brand.Card(brand.ColorInfo, "launch", "new on the line",
-			fmt.Sprintf("▸ <@%d> is #%d on the line\n-# %s", user, p.Place, strings.Join(facts, " · ")),
+		body := fmt.Sprintf("▸ <@%d> is #%d on the line\n-# %s", user, p.Place, strings.Join(facts, " · "))
+		if why != "" {
+			body += "\n> " + strings.ReplaceAll(why, "\n", "\n> ")
+		}
+		card := brand.Card(brand.ColorInfo, "launch", "new on the line", body,
 			discord.NewActionRow(discord.NewPrimaryButton("let them in", fmt.Sprintf("%s:%s:%d", letInID, launch, user))))
 		if err := m.report(ctx, l.Guild, card); err != nil {
 			m.log.Warn("announcing someone on the line", "launch", launch, "err", err)

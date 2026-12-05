@@ -168,7 +168,7 @@ func (m *Module) join(ctx context.Context, caller string, body json.RawMessage) 
 	if a.Held != "" {
 		how += ", held: they look like someone on it already"
 	}
-	m.announce(a.Launch, user, how)
+	m.announce(a.Launch, user, how, "")
 	return map[string]int{"place": place}, nil
 }
 
@@ -239,7 +239,7 @@ func (m *Module) vouch(ctx context.Context, caller string, body json.RawMessage)
 	if err != nil {
 		return nil, refused(err)
 	}
-	m.announce(name, user, "with an invite, on cygnet.lol")
+	m.announce(name, user, "with an invite, on cygnet.lol", "")
 	return map[string]string{"launch": name}, nil
 }
 
