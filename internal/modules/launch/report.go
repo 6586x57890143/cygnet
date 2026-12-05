@@ -16,9 +16,13 @@ import (
 	"github.com/6586x57890143/cygnet/internal/store"
 )
 
-// letInID is the button on a new arrival's card in the staff channel:
-// "launch-letin:<launch>:<user>" lets them in by hand.
-const letInID = "launch-letin"
+// The buttons on a new arrival's card in the staff channel:
+// "launch-letin:<launch>:<user>" lets them in by hand, and
+// "launch-turnaway:<launch>:<user>" takes them off the line.
+const (
+	letInID    = "launch-letin"
+	turnAwayID = "launch-turnaway"
+)
 
 // Report gives the module its way to the staff channel of the layout a
 // server keeps: provision's Post, wired in main.
@@ -60,31 +64,43 @@ func (m *Module) announce(launch string, user snowflake.ID, how, why string) {
 			body += "\n> " + strings.ReplaceAll(why, "\n", "\n> ")
 		}
 		card := brand.Card(brand.ColorInfo, "launch", "new on the line", body,
-			discord.NewActionRow(discord.NewPrimaryButton("let them in", fmt.Sprintf("%s:%s:%d", letInID, launch, user))))
+			discord.NewActionRow(
+				discord.NewPrimaryButton("let them in", fmt.Sprintf("%s:%s:%d", letInID, launch, user)),
+				discord.NewSecondaryButton("turn them away", fmt.Sprintf("%s:%s:%d", turnAwayID, launch, user))))
 		if err := m.report(ctx, l.Guild, card); err != nil {
 			m.log.Warn("announcing someone on the line", "launch", launch, "err", err)
 		}
 	}()
 }
 
+// pressed reads an admin's press on a new arrival's card: the launch, of
+// this server, and who it's about.
+func (m *Module) pressed(ctx context.Context, e *events.ComponentInteractionCreate, doing string) (store.Launch, snowflake.ID, error) {
+	parts := strings.Split(e.Data.CustomID(), ":")
+	if e.GuildID() == nil || len(parts) != 3 {
+		return store.Launch{}, 0, core.Tell("that card is from an older cygnet")
+	}
+	if !m.admin(e) {
+		return store.Launch{}, 0, core.Tell("only this server's admins can " + doing)
+	}
+	user, err := snowflake.Parse(parts[2])
+	if err != nil || m.store == nil {
+		return store.Launch{}, 0, core.Tell("that card is from an older cygnet")
+	}
+	l, err := m.store.Get(ctx, parts[1])
+	if err != nil || l.Guild != *e.GuildID() {
+		return store.Launch{}, 0, core.Tell("that line isn't this server's anymore")
+	}
+	return l, user, nil
+}
+
 // letIn is an admin pressing let them in on a new arrival's card: they're
 // let in by hand, and, already in the server, given its base role now.
 // Anyone else's page on cygnet.lol has their way in.
 func (m *Module) letIn(ctx context.Context, e *events.ComponentInteractionCreate) error {
-	parts := strings.Split(e.Data.CustomID(), ":")
-	if e.GuildID() == nil || len(parts) != 3 {
-		return core.Tell("that card is from an older cygnet")
-	}
-	if !m.admin(e) {
-		return core.Tell("only this server's admins can let someone in")
-	}
-	user, err := snowflake.Parse(parts[2])
-	if err != nil || m.store == nil {
-		return core.Tell("that card is from an older cygnet")
-	}
-	l, err := m.store.Get(ctx, parts[1])
-	if err != nil || l.Guild != *e.GuildID() {
-		return core.Tell("that line isn't this server's anymore")
+	l, user, err := m.pressed(ctx, e, "let someone in")
+	if err != nil {
+		return err
 	}
 	now := m.now()
 	say := ""
@@ -106,5 +122,29 @@ func (m *Module) letIn(ctx context.Context, e *events.ComponentInteractionCreate
 		say += "\n-# they aren't in the server yet; their page on cygnet.lol has their way in"
 	}
 	card := brand.Card(brand.ColorOK, "launch", "new on the line", say)
+	return e.UpdateMessage(discord.NewMessageUpdateV2(card).WithAllowedMentions(core.NoPings()))
+}
+
+// turnAway is an admin pressing turn them away on a new arrival's card:
+// they're taken off the line before a wave lets them in. Nothing else
+// happens to them; they can get on it again, and are posted again if they
+// do.
+func (m *Module) turnAway(ctx context.Context, e *events.ComponentInteractionCreate) error {
+	l, user, err := m.pressed(ctx, e, "turn someone away")
+	if err != nil {
+		return err
+	}
+	say := ""
+	switch err := m.store.TurnAway(ctx, l.Name, user, e.User().ID, m.now()); {
+	case errors.Is(err, store.ErrLetIn):
+		say = fmt.Sprintf("✓ <@%d> was let in already", user)
+	case errors.Is(err, store.ErrNotOnList):
+		say = fmt.Sprintf("▸ <@%d> isn't on the line anymore", user)
+	case err != nil:
+		return err
+	default:
+		say = fmt.Sprintf("✕ <@%d> turned <@%d> away\n-# off the line; if they get on it again, they're posted here again", e.User().ID, user)
+	}
+	card := brand.Card(brand.ColorInfo, "launch", "new on the line", say)
 	return e.UpdateMessage(discord.NewMessageUpdateV2(card).WithAllowedMentions(core.NoPings()))
 }

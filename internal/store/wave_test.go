@@ -243,6 +243,17 @@ func TestLetInByHand(t *testing.T) {
 	if err := s.LetIn(ctx, "hand", 199, admin, t0); !errors.Is(err, ErrNotOnList) {
 		t.Fatalf("someone not on it: %v", err)
 	}
+	// Turned away: someone let in can't be, someone waiting is taken off.
+	if err := s.TurnAway(ctx, "hand", 102, admin, t0); !errors.Is(err, ErrLetIn) {
+		t.Fatalf("turning away someone let in: %v", err)
+	}
+	line(t, s, "hand", 3, 103)
+	if err := s.TurnAway(ctx, "hand", 103, admin, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TurnAway(ctx, "hand", 103, admin, t0); !errors.Is(err, ErrNotOnList) {
+		t.Fatalf("twice: %v", err)
+	}
 	if v, err := s.Verify(ctx, "hand"); err != nil || v.Broken != 0 || len(v.Mismatches) != 0 {
 		t.Fatalf("ledger %+v %v", v, err)
 	}

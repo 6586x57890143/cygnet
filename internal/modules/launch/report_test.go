@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -50,6 +51,13 @@ func staffCard(t *testing.T, cards chan discord.ContainerComponent) (string, str
 // letInPress is user pressing let them in on customID's card.
 func letInPress(t *testing.T, m *Module, customID, user string) (string, error) {
 	t.Helper()
+	return cardPress(t, m.letIn, customID, user)
+}
+
+// cardPress is user pressing customID's button on a staff card, which run
+// answers.
+func cardPress(t *testing.T, run func(context.Context, *events.ComponentInteractionCreate) error, customID, user string) (string, error) {
+	t.Helper()
 	e, _ := coretest.Button(t, customID, func(p map[string]any) {
 		p["member"].(map[string]any)["user"] = map[string]any{"id": user, "username": "u"}
 	})
@@ -58,7 +66,7 @@ func letInPress(t *testing.T, m *Module, customID, user string) (string, error) 
 		got = coretest.Text("", *d.(discord.MessageUpdate).Components)
 		return nil
 	}
-	return got, m.letIn(context.Background(), e)
+	return got, run(context.Background(), e)
 }
 
 // Everyone new on the line is announced in the staff channel, however they
@@ -117,5 +125,29 @@ func TestNewOnTheLine(t *testing.T) {
 		if _, err := letInPress(t, m, id, "5"); err == nil {
 			t.Fatalf("%s: let in", id)
 		}
+	}
+
+	// Turned away: an admin takes someone waiting off the line.
+	if _, err := cardPress(t, m.turnAway, turnAwayID+":silcord:201", "7"); err == nil || !strings.Contains(err.Error(), "only this server's admins can turn someone away") {
+		t.Fatalf("a member turned someone away: %v", err)
+	}
+	if said, _ := cardPress(t, m.turnAway, turnAwayID+":silcord:200", "5"); !strings.Contains(said, "was let in already") {
+		t.Fatal(said)
+	}
+	if _, err := ask(t, m, "join", map[string]any{"launch": "silcord", "user": "202"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, button := staffCard(t, cards); button != letInID+":silcord:202" {
+		t.Fatal(button)
+	}
+	said, err = cardPress(t, m.turnAway, turnAwayID+":silcord:202", "5")
+	if err != nil || !strings.Contains(said, "✕ <@5> turned <@202> away") {
+		t.Fatalf("%q %v", said, err)
+	}
+	if said, _ := cardPress(t, m.turnAway, turnAwayID+":silcord:202", "5"); !strings.Contains(said, "isn't on the line") {
+		t.Fatal(said)
+	}
+	if _, err := cardPress(t, m.turnAway, turnAwayID+":elsewhere:202", "5"); err == nil {
+		t.Fatal("turned away on another server's line")
 	}
 }
