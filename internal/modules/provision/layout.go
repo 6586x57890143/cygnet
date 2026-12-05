@@ -202,7 +202,7 @@ var weiss = Layout{
 	Lobby: &Lobby{
 		Channel: "lobby",
 		Art:     "https://cygnet.lol/art/meadow-og.gif?v=1",
-		About:   "a closed salon for people who love europe, for adults only. say you're 18 or older, then join the line and cygnet lets you in when your wave comes, or ask someone you know inside to let you in now. nothing to sign in to: it all happens here",
+		About:   "a fresh, list based, invite-only community\napolitical, celebrating european culture and heritage\n-# 18+ only; join the line and wait for your wave, or ask someone you know inside to bring you in",
 		Adults:  true,
 	},
 	Roles: append([]Role{
