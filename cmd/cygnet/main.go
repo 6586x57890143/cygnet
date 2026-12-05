@@ -31,6 +31,7 @@ import (
 	"github.com/6586x57890143/cygnet/internal/brand"
 	"github.com/6586x57890143/cygnet/internal/chain"
 	"github.com/6586x57890143/cygnet/internal/core"
+	"github.com/6586x57890143/cygnet/internal/earn"
 	"github.com/6586x57890143/cygnet/internal/guard"
 	"github.com/6586x57890143/cygnet/internal/hub"
 	"github.com/6586x57890143/cygnet/internal/intents"
@@ -353,6 +354,11 @@ func run(log *slog.Logger) error {
 				return p.Base(guild)
 			}
 			return ""
+		}).Earn(func(guild snowflake.ID) []earn.Rule {
+			if p := prov.Load(); p != nil {
+				return p.Earn(guild)
+			}
+			return nil
 		}))
 		all = append(all, inv.Load())
 		// A launch's waves come in by invite's way in: added with the

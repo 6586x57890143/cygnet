@@ -25,7 +25,7 @@ func codes(t testing.TB, guild snowflake.ID) *Codes {
 	if err := Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"delete from line where launch in (select name from launch where guild_id = $1)", "delete from joined where guild_id = $1", "delete from code where guild_id = $1", "delete from invites where guild_id = $1"} {
+	for _, q := range []string{"delete from line where launch in (select name from launch where guild_id = $1)", "delete from joined where guild_id = $1", "delete from code where guild_id = $1", "delete from invites where guild_id = $1", "delete from earned where guild_id = $1"} {
 		if _, err := pool.Exec(ctx, q, int64(guild)); err != nil {
 			t.Fatal(err)
 		}
@@ -405,5 +405,63 @@ func TestArriveRace(t *testing.T) {
 	tree, _ := s.Tree(ctx, guild)
 	if credited.Load() != 1 || len(tree) != 1 || tree[0].Sponsor != owner {
 		t.Fatalf("credited %d times, tree %+v", credited.Load(), tree)
+	}
+}
+
+// Brought counts whoever a member brought who is still in, by a server
+// code or onto the launch's line; earned keeps what rules gave, until the
+// member is forgotten.
+func TestBroughtAndEarned(t *testing.T) {
+	const guild = 930
+	l, _ := launches(t, "earn", guild)
+	s, ctx := &Codes{l.pool}, context.Background()
+	line(t, l, "earn", 2, 41)
+	if err := l.Issue(ctx, "earn", hash("earn0"), 41, t0, t0.Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Vouch(ctx, hash("earn0"), 42, "", t0); err != nil {
+		t.Fatal(err)
+	}
+	for i, u := range []snowflake.ID{43, 45} {
+		h := hash(fmt.Sprint("earnsrv", i))
+		if err := s.Mint(ctx, h, guild, 41, t0, t0.Add(time.Hour), -1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Spend(ctx, h, u, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, u := range []snowflake.ID{42, 43, 44, 45} {
+		if _, err := s.Arrive(ctx, guild, u, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Leave(ctx, guild, 45, t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Brought(ctx, guild); err != nil || len(got) != 1 || got[41] != 2 {
+		t.Fatalf("brought %v %v", got, err)
+	}
+
+	if n, err := s.Invites(ctx, guild, 41); err != nil || n != 0 {
+		t.Fatalf("invites before any: %d %v", n, err)
+	}
+	if err := s.SetRoles(ctx, guild, 41, []string{"pate"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.Earn(ctx, guild, 41, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Earnings(ctx, guild)
+	if e := got[41]; err != nil || len(got) != 1 || e.Invites != 2 || !e.Last.Equal(t0) || len(e.Roles) != 1 || e.Roles[0] != "pate" {
+		t.Fatalf("earnings %+v %v", got, err)
+	}
+	if err := l.Forget(ctx, 41, t0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Earnings(ctx, guild); len(got) != 0 {
+		t.Fatalf("forgotten, still earned: %+v", got)
 	}
 }

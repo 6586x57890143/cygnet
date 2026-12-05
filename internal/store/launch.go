@@ -492,7 +492,8 @@ func (s *Launches) Forget(ctx context.Context, user snowflake.ID, now time.Time)
 				return err
 			}
 		}
-		return nil
+		_, err := tx.Exec(ctx, "delete from earned where user_id = $1", int64(user))
+		return err
 	})
 }
 

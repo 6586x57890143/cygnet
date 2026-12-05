@@ -29,6 +29,7 @@ import (
 
 	"github.com/6586x57890143/cygnet/internal/brand"
 	"github.com/6586x57890143/cygnet/internal/core"
+	"github.com/6586x57890143/cygnet/internal/earn"
 	"github.com/6586x57890143/cygnet/internal/guard"
 	"github.com/6586x57890143/cygnet/internal/intents"
 	"github.com/6586x57890143/cygnet/internal/store"
@@ -65,6 +66,11 @@ type Store interface {
 	Leave(ctx context.Context, guild, user snowflake.ID, at time.Time) error
 	Pending(ctx context.Context, since time.Time) ([]store.Code, error)
 	Tree(ctx context.Context, guild snowflake.ID) ([]store.Join, error)
+	Brought(ctx context.Context, guild snowflake.ID) (map[snowflake.ID]int, error)
+	Earnings(ctx context.Context, guild snowflake.ID) (map[snowflake.ID]store.Earned, error)
+	Invites(ctx context.Context, guild, user snowflake.ID) (int, error)
+	Earn(ctx context.Context, guild, user snowflake.ID, now time.Time) error
+	SetRoles(ctx context.Context, guild, user snowflake.ID, roles []string) error
 }
 
 // Discord is cygnet's Discord as /invite reaches it: the servers in her
@@ -93,6 +99,12 @@ type Module struct {
 	// base is the role, by name, a traced join into a server is given, or
 	// "" for none: the base of the layout provision keeps there.
 	base func(guild snowflake.ID) string
+	// rules are a server's earning rules, of the layout provision keeps
+	// there; nil or none for no earning.
+	rules func(guild snowflake.ID) []earn.Rule
+	// sweeping starts the earning sweep once, however often the gateway is
+	// ready again.
+	sweeping sync.Once
 	// asks is when each asker last asked someone inside, by their ID.
 	// ponytail: in memory, so a restart lets everyone ask again at once.
 	asks sync.Map
@@ -136,7 +148,7 @@ func (*Module) Help() core.Help {
 	return core.Help{
 		Color: brand.ColorPrimary,
 		Line:  "links that bring one person each into the server",
-		About: "/invite shows the links you made for this server and who used each, makes a new one and takes back one nobody used. a link lets one person in and works for 48h; one taken back or run out unused is yours to make again. install cygnet on your account and /invite works from any dm or server. admins set how many links each member may have on the same panel, and have no limit themselves. the tree shows them everyone who joined since cygnet watched and whose link brought them in. someone in a server's lobby can ask a member inside from the lobby card: cygnet asks them in a dm, and a yes spends one of their links and lets them in there and then",
+		About: "/invite shows the links you made for this server and who used each, makes a new one and takes back one nobody used. a link lets one person in and works for 48h; one taken back or run out unused is yours to make again. install cygnet on your account and /invite works from any dm or server. admins set how many links each member may have on the same panel, and have no limit themselves. the tree shows them everyone who joined since cygnet watched and whose link brought them in. someone in a server's lobby can ask a member inside from the lobby card: cygnet asks them in a dm, and a yes spends one of their links and lets them in there and then. a server whose layout has rules lets members earn more: links on top of the allowance, and roles for bringing in people who stay, given while the rule holds and taken away when it stops, never one an admin gave. weiss gives a link every 30 days after two weeks in, pate for 3 brought and mäzen for 10, each with links sooner, and the panel shows how close the next role is",
 	}
 }
 
@@ -356,7 +368,7 @@ func (m *Module) click(ctx context.Context, e *events.ComponentInteractionCreate
 
 // make mints a link for user in g and says it, the only time it is shown.
 func (m *Module) make(ctx context.Context, g discord.Guild, user snowflake.ID, admin bool) (string, error) {
-	limit, err := m.limit(ctx, g.ID, admin)
+	limit, err := m.limit(ctx, g.ID, user, admin)
 	if err != nil {
 		return "", err
 	}
@@ -404,13 +416,19 @@ func (m *Module) setEach(ctx context.Context, e *events.ComponentInteractionCrea
 	return fmt.Sprintf("✓ each member may have %s out or used now\n", links(n)), nil
 }
 
-// limit is how many links a member may have in guild: the server's
-// allowance, or no limit for an admin.
-func (m *Module) limit(ctx context.Context, guild snowflake.ID, admin bool) (int, error) {
+// limit is how many links user may have in guild: the server's allowance
+// and what they earned on top of it, none while the admins let members
+// make none, or no limit for an admin.
+func (m *Module) limit(ctx context.Context, guild, user snowflake.ID, admin bool) (int, error) {
 	if admin {
 		return -1, nil
 	}
-	return m.store.Each(ctx, guild)
+	each, err := m.store.Each(ctx, guild)
+	if err != nil || each == 0 {
+		return 0, err
+	}
+	earned, err := m.store.Invites(ctx, guild, user)
+	return each + earned, err
 }
 
 // panel is user's links in g: how many they have left, the last few they
@@ -420,9 +438,9 @@ func (m *Module) panel(ctx context.Context, g discord.Guild, user snowflake.ID, 
 	if err != nil {
 		return discord.ContainerComponent{}, err
 	}
-	limit := each
-	if admin {
-		limit = -1
+	limit, err := m.limit(ctx, g.ID, user, admin)
+	if err != nil {
+		return discord.ContainerComponent{}, err
 	}
 	now := m.now()
 	left, err := m.store.Left(ctx, g.ID, user, now, limit)
@@ -440,10 +458,17 @@ func (m *Module) panel(ctx context.Context, g discord.Guild, user snowflake.ID, 
 	switch {
 	case admin:
 		b.WriteString("▸ you're an admin here, so your links have no limit\n")
-	case each == 0:
+	case limit == 0:
 		b.WriteString("▸ this server's admins haven't let members make links yet\n")
 	default:
-		fmt.Fprintf(&b, "▸ %d of %s left to make\n", left, links(each))
+		fmt.Fprintf(&b, "▸ %d of %s left to make\n", left, links(limit))
+		next, err := m.next(ctx, g.ID, user, now)
+		if err != nil {
+			return discord.ContainerComponent{}, err
+		}
+		if next != "" {
+			fmt.Fprintf(&b, "▸ %s\n", next)
+		}
 	}
 	var open []discord.StringSelectMenuOption
 	for _, c := range mine {

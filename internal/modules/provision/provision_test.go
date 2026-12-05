@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -299,5 +300,19 @@ func TestBase(t *testing.T) {
 	m.kept.Store(snowflake.ID(9), Kept{Layout: "flock", Mode: Propose})
 	if m.Base(guild) != "weiß" || m.Base(9) != "" || m.Base(8) != "" {
 		t.Fatalf("base %q %q %q", m.Base(guild), m.Base(9), m.Base(8))
+	}
+	if len(m.Earn(guild)) != 3 || m.Earn(9) != nil || m.Earn(8) != nil {
+		t.Fatalf("earn %v %v %v", m.Earn(guild), m.Earn(9), m.Earn(8))
+	}
+}
+
+// A rule's role is one its layout keeps, so applying the layout makes it.
+func TestEarnedRolesAreTheLayouts(t *testing.T) {
+	for _, l := range layouts {
+		for _, r := range l.Earn {
+			if r.Role != "" && !slices.ContainsFunc(l.Roles, func(o Role) bool { return o.Name == r.Role }) {
+				t.Errorf("%s earns %s, which it doesn't keep", l.Name, r.Role)
+			}
+		}
 	}
 }

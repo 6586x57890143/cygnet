@@ -25,6 +25,7 @@ import (
 
 	"github.com/6586x57890143/cygnet/internal/brand"
 	"github.com/6586x57890143/cygnet/internal/core"
+	"github.com/6586x57890143/cygnet/internal/earn"
 	"github.com/6586x57890143/cygnet/internal/guard"
 	"github.com/6586x57890143/cygnet/internal/hub"
 	"github.com/6586x57890143/cygnet/internal/intents"
@@ -132,15 +133,23 @@ func (m *Module) again(ctx context.Context, e *events.ComponentInteractionCreate
 // Base is the role, by name, a join cygnet traces into guild is given: the
 // base of the layout she keeps there, or "" for none.
 func (m *Module) Base(guild snowflake.ID) string {
+	return m.keeps(guild).Base
+}
+
+// Earn is what members let into guild earn: the rules of the layout she
+// keeps there, or none.
+func (m *Module) Earn(guild snowflake.ID) []earn.Rule {
+	return m.keeps(guild).Earn
+}
+
+// keeps is the layout cygnet keeps guild to, or the zero one.
+func (m *Module) keeps(guild snowflake.ID) Layout {
 	v, ok := m.kept.Load(guild)
 	if !ok {
-		return ""
+		return Layout{}
 	}
-	l, ok := layout(v.(Kept).Layout)
-	if !ok {
-		return ""
-	}
-	return l.Base
+	l, _ := layout(v.(Kept).Layout)
+	return l
 }
 
 // Rest is what the card reads from Discord.
