@@ -214,3 +214,36 @@ func TestInsideTracesWhoWasAlreadyIn(t *testing.T) {
 		t.Fatalf("tree: %+v", tree)
 	}
 }
+
+// Someone let in by hand is in a wave of their own, with whoever they
+// brought, and the valve's last wave is still the one it opened.
+func TestLetInByHand(t *testing.T) {
+	s, _ := launches(t, "hand", 922)
+	ctx := context.Background()
+	line(t, s, "hand", 1, 101, 102)
+	if err := s.SetStage(ctx, "hand", StageOpen, admin, t0); err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.Admit(ctx, "hand", 1, "one", t0)
+	if err != nil || w.ID == 0 {
+		t.Fatalf("%+v %v", w, err)
+	}
+	if err := s.LetIn(ctx, "hand", 102, admin, t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Where(ctx, "hand", 102, t0); p.Admitted.IsZero() {
+		t.Fatal("not let in")
+	}
+	if last, _ := s.Last(ctx, "hand"); last.ID != w.ID {
+		t.Fatalf("the valve reads the hand's wave as its last: %+v", last)
+	}
+	if err := s.LetIn(ctx, "hand", 102, admin, t0); !errors.Is(err, ErrLetIn) {
+		t.Fatalf("twice: %v", err)
+	}
+	if err := s.LetIn(ctx, "hand", 199, admin, t0); !errors.Is(err, ErrNotOnList) {
+		t.Fatalf("someone not on it: %v", err)
+	}
+	if v, err := s.Verify(ctx, "hand"); err != nil || v.Broken != 0 || len(v.Mismatches) != 0 {
+		t.Fatalf("ledger %+v %v", v, err)
+	}
+}

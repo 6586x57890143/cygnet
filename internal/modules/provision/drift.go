@@ -172,6 +172,28 @@ func (m *Module) report(ctx context.Context, r rest.Rest, guild snowflake.ID, l 
 	}
 }
 
+// Post sends card to the staff channel of the layout cygnet keeps in
+// guild: how another module, wired in main, reports to a server's admins.
+func (m *Module) Post(ctx context.Context, r rest.Rest, guild snowflake.ID, card discord.ContainerComponent) error {
+	v, ok := m.kept.Load(guild)
+	if !ok {
+		return errNoLayout
+	}
+	l, ok := layout(v.(Kept).Layout)
+	if !ok {
+		return errNoLayout
+	}
+	channels, err := r.GetGuildChannels(guild, rest.WithCtx(ctx))
+	if err != nil {
+		return err
+	}
+	reports, ok := state{channels: channels}.named(l.Reports)
+	if !ok {
+		return errNoReports
+	}
+	return m.post(ctx, r, guild, reports, asPanel(card))
+}
+
 // Poster is what posting a report takes.
 type Poster interface {
 	CreateMessage(channelID snowflake.ID, messageCreate discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
@@ -275,6 +297,8 @@ func (r record) update() discord.MessageUpdate {
 }
 
 var errNoReports = errors.New("the layout's report channel is gone")
+
+var errNoLayout = errors.New("cygnet keeps no layout in this server")
 
 func (m *Module) warn(what string, guild snowflake.ID, err error) {
 	if m.log != nil {
