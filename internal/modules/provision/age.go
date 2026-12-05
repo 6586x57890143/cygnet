@@ -50,7 +50,7 @@ func (m *Module) agePressed(ctx context.Context, e *events.ComponentInteractionC
 	}
 	switch parts[2] {
 	case "adult":
-		return reply(brand.ColorInfo, "▸ how do you want in\n-# join the line and wait for your wave, or ask someone you know inside to let you in now", ways())
+		return reply(brand.ColorInfo, "▸ how do you want in\n-# join the line and you're let in after a day, or ask someone you know inside to let you in now", ways())
 	case "minor":
 		return reply(brand.ColorWarn, "! this server is for adults only, so cygnet bans anyone under 18 from it\n-# if you pressed that by mistake, press 18 or older instead",
 			discord.NewActionRow(

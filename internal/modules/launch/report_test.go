@@ -84,7 +84,7 @@ func TestNewOnTheLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, button := staffCard(t, cards)
-	if !strings.Contains(text, "<@200> is #1 on the line") || !strings.Contains(text, "from the lobby card · in the server already") || button != letInID+":silcord:200" {
+	if !strings.Contains(text, "<@200> is #1 on the line") || !strings.Contains(text, "from the lobby card · in the server already") || !strings.Contains(text, "> i grew up between vienna and trieste") || button != letInID+":silcord:200" {
 		t.Fatalf("%q %q", text, button)
 	}
 	if _, err := ask(t, m, "join", map[string]any{"launch": "silcord", "user": "201", "held": "email"}); err != nil {

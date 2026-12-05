@@ -109,10 +109,10 @@ func (s *Launches) Follow(ctx context.Context, name string, now time.Time) (int,
 	return n, err
 }
 
-// Admit opens a wave: the next size people waiting on their own, by place,
-// and everyone they brought in, with why it was that size. It returns the
-// wave, ID 0 when nobody was waiting.
-func (s *Launches) Admit(ctx context.Context, name string, size int, why string, now time.Time) (Wave, error) {
+// Admit opens a wave: the next size people waiting on their own who have
+// waited at least wait, by place, and everyone they brought in, with why it
+// was that size. It returns the wave, ID 0 when nobody was waiting.
+func (s *Launches) Admit(ctx context.Context, name string, size int, why string, now time.Time, wait time.Duration) (Wave, error) {
 	var w Wave
 	errNobody := errors.New("nobody waiting")
 	err := s.commit(ctx, name, func(tx pgx.Tx, add func(entry) error) error {
@@ -120,8 +120,8 @@ func (s *Launches) Admit(ctx context.Context, name string, size int, why string,
 			return err
 		}
 		rows, _ := tx.Query(ctx, `update line set wave = $3, admitted = $4 where launch = $1 and user_id in (
-				select user_id from line where launch = $1 and code is null and admitted is null order by place limit $2)
-			returning user_id`, name, size, w.ID, now)
+				select user_id from line where launch = $1 and code is null and admitted is null and at <= $5 order by place limit $2)
+			returning user_id`, name, size, w.ID, now, now.Add(-wait))
 		let, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 		if err != nil {
 			return err

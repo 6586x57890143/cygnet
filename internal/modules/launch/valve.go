@@ -30,6 +30,9 @@ const (
 	settleBy = 15 * time.Minute
 	// most is the most minutes at the ceiling a wave can be.
 	most = 20
+	// wait is how long someone is on the line before a wave lets them in:
+	// time for the admins to read who they are in the staff channel.
+	wait = 24 * time.Hour
 )
 
 // pace is skua's answer to skua.pace: messages a minute in the server now,
@@ -199,7 +202,7 @@ func (m *Module) turn(ctx context.Context, l store.Launch, now time.Time) error 
 			}
 		}
 		size, why := next(reading{ceiling: l.Ceiling, last: last, joins: m.joins.peak(l.Guild, last.Opened, now), pace: m.pace(ctx, l.Guild)})
-		if _, err := m.store.Admit(ctx, l.Name, size, why, now); err != nil {
+		if _, err := m.store.Admit(ctx, l.Name, size, why, now, wait); err != nil {
 			return err
 		}
 	}

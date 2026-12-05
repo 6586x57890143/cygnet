@@ -156,7 +156,7 @@ func TestValveLetsTheLineIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for u := range snowflake.ID(3) {
-		if _, err := m.store.Join(ctx, "silcord", 200+u, "", nil, t0); err != nil {
+		if _, err := m.store.Join(ctx, "silcord", 200+u, "", nil, t0.Add(-wait)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -198,7 +198,8 @@ func TestValveLetsTheLineIn(t *testing.T) {
 	if w2, _ := m.store.Last(ctx, "silcord"); w2.ID != w.ID {
 		t.Fatalf("a second wave before the first settled: %+v", w2)
 	}
-	if _, err := m.store.Join(ctx, "silcord", 210, "", nil, t0); !errors.Is(err, store.ErrClosed) {
+	// The line stays open once the server is.
+	if _, err := m.store.Join(ctx, "silcord", 210, "", nil, t0.Add(-wait)); err != nil {
 		t.Fatalf("joining an open launch: %v", err)
 	}
 
@@ -213,7 +214,7 @@ func TestValveLetsTheLineIn(t *testing.T) {
 	if _, err := ask(t, m, "admit", map[string]any{"launch": "silcord", "user": "299"}); !denied(err, NotOnList) {
 		t.Fatalf("admit for someone not on it: %v", err)
 	}
-	if _, err := ask(t, m, "join", map[string]any{"launch": "silcord", "user": "203"}); !denied(err, Closed) {
+	if _, err := ask(t, m, "join", map[string]any{"launch": "silcord", "user": "203"}); err != nil {
 		t.Fatalf("a join after it opened: %v", err)
 	}
 
@@ -222,7 +223,7 @@ func TestValveLetsTheLineIn(t *testing.T) {
 	if err := m.store.SetStage(ctx, "silcord", store.StageGathering, owner, t0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.store.Join(ctx, "silcord", 204, "", sealed, t0); err != nil {
+	if _, err := m.store.Join(ctx, "silcord", 204, "", sealed, t0.Add(-wait)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ask(t, m, "admit", map[string]any{"launch": "silcord", "user": "204"}); !denied(err, NotYet) {
@@ -278,12 +279,7 @@ func TestValvePanel(t *testing.T) {
 	if text := pressed(t, m, id+":valve:run"); !strings.Contains(text, "the valve runs") {
 		t.Fatalf("run: %s", text)
 	}
-	_ = m.store.SetStage(ctx, "silcord", store.StageOpen, owner, t0)
-	if _, err := m.store.Join(ctx, "silcord", 300, "", nil, t0); err == nil {
-		t.Fatal("joined an open launch")
-	}
-	_ = m.store.SetStage(ctx, "silcord", store.StageGathering, owner, t0)
-	_, _ = m.store.Join(ctx, "silcord", 300, "", nil, t0)
+	_, _ = m.store.Join(ctx, "silcord", 300, "", nil, t0.Add(-wait))
 	_ = m.store.SetStage(ctx, "silcord", store.StageOpen, owner, t0)
 	m.tick(ctx, t0)
 	if text := pressed(t, m, id); !strings.Contains(text, "wave") || !strings.Contains(text, "let in 1 person, 0 of them here") {
@@ -302,7 +298,7 @@ func TestValveLetsInWhoIsAlreadyIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, u := range []snowflake.ID{200, 201} {
-		if _, err := m.store.Join(ctx, "silcord", u, "", nil, t0); err != nil {
+		if _, err := m.store.Join(ctx, "silcord", u, "", nil, t0.Add(-wait)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -327,21 +323,44 @@ func TestValveLetsInWhoIsAlreadyIn(t *testing.T) {
 	}
 }
 
-// lobbyPress is user pressing the lobby card's join the line, and what
-// they're told.
-func lobbyPress(t *testing.T, m *Module, user string) (string, error) {
+// lobbyWhy is user pressing the lobby card's join the line and, asked why
+// on its form, saying why: what they're told.
+func lobbyWhy(t *testing.T, m *Module, user, why string) (string, error) {
 	t.Helper()
-	e, sent := coretest.Button(t, lobbyID, func(p map[string]any) {
+	as := func(p map[string]any) {
 		p["member"].(map[string]any)["user"] = map[string]any{"id": user, "username": "u"}
-	})
+	}
+	e, sent := coretest.Button(t, lobbyID, as)
+	asked := false
+	respond := e.Respond
+	e.Respond = func(kind discord.InteractionResponseType, d discord.InteractionResponseData, opts ...rest.RequestOpt) error {
+		if f, ok := d.(discord.ModalCreate); ok && f.CustomID == whyID {
+			asked = true
+			return nil
+		}
+		return respond(kind, d, opts...)
+	}
 	if err := m.lobby(context.Background(), e); err != nil {
+		return "", err
+	}
+	if !asked {
+		return (*sent)[0].Content, nil
+	}
+	f, sent := coretest.Modal(t, whyID, map[string]string{"why": why}, as)
+	if err := m.joined(context.Background(), f); err != nil {
 		return "", err
 	}
 	return (*sent)[0].Content, nil
 }
 
-// Someone in the lobby gets on the line from the card, is told where they
-// stand when they press again, and is turned away once it's closed.
+// lobbyPress is lobbyWhy with a good reason.
+func lobbyPress(t *testing.T, m *Module, user string) (string, error) {
+	return lobbyWhy(t, m, user, "i grew up between vienna and trieste")
+}
+
+// Someone in the lobby gets on the line from the card, saying why, before
+// and after the server opens; a wave lets them in once they've waited a
+// day; nobody gets on once it's closed.
 func TestLobbyJoinsTheLine(t *testing.T) {
 	m, _ := running(t)
 	ctx := context.Background()
@@ -350,6 +369,9 @@ func TestLobbyJoinsTheLine(t *testing.T) {
 	}
 	if err := m.store.Register(ctx, "silcord", guild, t0); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := lobbyWhy(t, m, "200", "hi"); err == nil || !strings.Contains(err.Error(), "10 to 300") {
+		t.Fatalf("a note too short: %v", err)
 	}
 	if said, err := lobbyPress(t, m, "200"); err != nil || !strings.HasPrefix(said, "✓ you're on the line at #1") {
 		t.Fatalf("%q %v", said, err)
@@ -363,15 +385,20 @@ func TestLobbyJoinsTheLine(t *testing.T) {
 	}
 	_ = m.store.Valve(ctx, "silcord", 5, false, owner, t0)
 	_ = m.store.SetStage(ctx, "silcord", store.StageOpen, owner, t0)
-	if _, err := lobbyPress(t, m, "201"); err == nil || !strings.Contains(err.Error(), "ask someone inside") {
-		t.Fatalf("joining once open: %v", err)
+	if said, err := lobbyPress(t, m, "201"); err != nil || !strings.HasPrefix(said, "✓ you're on the line at #2") {
+		t.Fatalf("joining once open: %q %v", said, err)
 	}
-	m.tick(ctx, t0)
-	if said, _ := lobbyPress(t, m, "200"); !strings.Contains(said, "your wave came") {
+	// Nobody has waited a day yet.
+	m.tick(ctx, t0.Add(time.Hour))
+	if said, _ := lobbyPress(t, m, "200"); !strings.Contains(said, "#1 in line") {
+		t.Fatalf("let in before a day: %s", said)
+	}
+	m.tick(ctx, t0.Add(wait+time.Minute))
+	if said, _ := lobbyPress(t, m, "200"); !strings.Contains(said, "you're let in") {
 		t.Fatal(said)
 	}
 	_ = m.store.SetStage(ctx, "silcord", store.StageClosed, owner, t0)
-	if _, err := lobbyPress(t, m, "201"); err == nil || !strings.Contains(err.Error(), "closed just now") {
+	if _, err := lobbyPress(t, m, "202"); err == nil || !strings.Contains(err.Error(), "closed just now") {
 		t.Fatalf("joining once closed: %v", err)
 	}
 	if _, err := lobbyPress(t, New(nil, nil, known, admin, nil), "201"); err == nil {
