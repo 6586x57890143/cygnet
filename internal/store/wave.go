@@ -47,7 +47,7 @@ func (s *Launches) Flowing(ctx context.Context) ([]Launch, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Launch, error) { return scanLaunch(row) })
 }
 
-// Last is the launch's latest wave, with how many it let in and how many
+// Last is the launch's latest wave the valve opened, with how many it let in and how many
 // of them have joined since; ID 0 when it has had none.
 func (s *Launches) Last(ctx context.Context, name string) (Wave, error) {
 	var w Wave
@@ -56,7 +56,7 @@ func (s *Launches) Last(ctx context.Context, name string) (Wave, error) {
 			(select count(*) from line l where l.wave = w.id),
 			(select count(*) from line l join launch x on x.name = l.launch
 				where l.wave = w.id and exists (select 1 from joined j where j.guild_id = x.guild_id and j.user_id = l.user_id and j.at >= w.opened))
-		from wave w where w.launch = $1 order by w.id desc limit 1`, name).Scan(&w.ID, &w.Size, &w.Opened, &settled, &w.Why, &w.Admitted, &w.Arrived)
+		from wave w where w.launch = $1 and not w.by_hand order by w.id desc limit 1`, name).Scan(&w.ID, &w.Size, &w.Opened, &settled, &w.Why, &w.Admitted, &w.Arrived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Wave{}, nil
 	}
@@ -109,10 +109,10 @@ func (s *Launches) Follow(ctx context.Context, name string, now time.Time) (int,
 	return n, err
 }
 
-// Admit opens a wave: the next size people waiting on their own, by place,
-// and everyone they brought in, with why it was that size. It returns the
-// wave, ID 0 when nobody was waiting.
-func (s *Launches) Admit(ctx context.Context, name string, size int, why string, now time.Time) (Wave, error) {
+// Admit opens a wave: the next size people waiting on their own who have
+// waited at least wait, by place, and everyone they brought in, with why it
+// was that size. It returns the wave, ID 0 when nobody was waiting.
+func (s *Launches) Admit(ctx context.Context, name string, size int, why string, now time.Time, wait time.Duration) (Wave, error) {
 	var w Wave
 	errNobody := errors.New("nobody waiting")
 	err := s.commit(ctx, name, func(tx pgx.Tx, add func(entry) error) error {
@@ -120,8 +120,8 @@ func (s *Launches) Admit(ctx context.Context, name string, size int, why string,
 			return err
 		}
 		rows, _ := tx.Query(ctx, `update line set wave = $3, admitted = $4 where launch = $1 and user_id in (
-				select user_id from line where launch = $1 and code is null and admitted is null order by place limit $2)
-			returning user_id`, name, size, w.ID, now)
+				select user_id from line where launch = $1 and code is null and admitted is null and at <= $5 order by place limit $2)
+			returning user_id`, name, size, w.ID, now, now.Add(-wait))
 		let, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 		if err != nil {
 			return err
@@ -148,10 +148,83 @@ func (s *Launches) Admit(ctx context.Context, name string, size int, why string,
 	return w, err
 }
 
+// ErrLetIn is someone let in already.
+var ErrLetIn = errors.New("store: let in already")
+
+// LetIn lets user in by hand, by admin, whatever their place: in a wave of
+// their own, by_hand so the valve never sizes the next from it, settled at
+// once, and with whoever they brought. It refuses with ErrNotOnList or
+// ErrLetIn.
+func (s *Launches) LetIn(ctx context.Context, name string, user, admin snowflake.ID, now time.Time) error {
+	return s.commit(ctx, name, func(tx pgx.Tx, add func(entry) error) error {
+		var admitted *time.Time
+		err := tx.QueryRow(ctx, "select admitted from line where launch = $1 and user_id = $2 for update", name, int64(user)).Scan(&admitted)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotOnList
+		case err != nil:
+			return err
+		case admitted != nil:
+			return ErrLetIn
+		}
+		var id int64
+		if err := tx.QueryRow(ctx, "insert into wave (launch, size, opened, settled, why, by_hand) values ($1, 1, $2, $2, 'let in by hand', true) returning id", name, now).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "update line set wave = $3, admitted = $4 where launch = $1 and user_id = $2", name, int64(user), id, now); err != nil {
+			return err
+		}
+		if err := add(entry{kind: "admit", actor: s.Who(admin), subject: s.Who(user), ref: strconv.FormatInt(id, 10), at: now}); err != nil {
+			return err
+		}
+		_, err = s.follow(ctx, tx, name, now, add)
+		return err
+	})
+}
+
+// TurnAway takes user off the line by hand, by admin, before a wave lets
+// them in, and takes back every invite of theirs nobody used. It refuses
+// with ErrNotOnList or ErrLetIn.
+func (s *Launches) TurnAway(ctx context.Context, name string, user, admin snowflake.ID, now time.Time) error {
+	return s.commit(ctx, name, func(tx pgx.Tx, add func(entry) error) error {
+		var admitted *time.Time
+		err := tx.QueryRow(ctx, "select admitted from line where launch = $1 and user_id = $2 for update", name, int64(user)).Scan(&admitted)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotOnList
+		case err != nil:
+			return err
+		case admitted != nil:
+			return ErrLetIn
+		}
+		if _, err := tx.Exec(ctx, "delete from line where launch = $1 and user_id = $2", name, int64(user)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "update code set revoked = $3 where launch = $1 and owner_id = $2 and spent_by is null and revoked is null", name, int64(user), now); err != nil {
+			return err
+		}
+		return add(entry{kind: "turn away", actor: s.Who(admin), subject: s.Who(user), at: now})
+	})
+}
+
 // Sealed is up to n people let in who left a sealed sign in, in place
 // order: the ones cygnet adds herself.
 func (s *Launches) Sealed(ctx context.Context, name string, n int) ([]snowflake.ID, error) {
 	rows, _ := s.pool.Query(ctx, "select user_id from line where launch = $1 and admitted is not null and sealed is not null order by place limit $2", name, n)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (snowflake.ID, error) {
+		var u int64
+		return snowflake.ID(u), row.Scan(&u)
+	})
+}
+
+// Inside is everyone let in who were already in the launch's server
+// some other way, untraced: nobody needs to add them, only to say they're
+// let in, which gives them the server's base role.
+func (s *Launches) Inside(ctx context.Context, name string) ([]snowflake.ID, error) {
+	rows, _ := s.pool.Query(ctx, `select l.user_id from line l join launch x on x.name = l.launch
+		join joined j on j.guild_id = x.guild_id and j.user_id = l.user_id
+		where l.launch = $1 and l.admitted is not null and j.left_at is null and j.code is null and j.wave is null
+		order by l.place`, name)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (snowflake.ID, error) {
 		var u int64
 		return snowflake.ID(u), row.Scan(&u)

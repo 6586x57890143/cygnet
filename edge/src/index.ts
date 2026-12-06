@@ -297,7 +297,7 @@ async function serverInvited(req: Request, env: Env, url: URL, code: string, has
 // serverPage is the page a server's link leads to: the server's name and
 // picture, and back to the link from an error.
 function serverPage(info: CodeInfo, code: string): Launch {
-  return { name: `i/${code}`, title: info.name ?? "cygnet", icon: info.icon ?? "", line: "", minAgeDays: 30, server: true };
+  return { name: `i/${code}`, title: info.name ?? "cygnet", icon: info.icon ?? "", guild: info.guild, line: "", minAgeDays: 30, server: true };
 }
 
 // serverOAuth sends the person to Discord: to be added (guilds.join, which

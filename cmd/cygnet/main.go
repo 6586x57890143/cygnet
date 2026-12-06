@@ -31,6 +31,7 @@ import (
 	"github.com/6586x57890143/cygnet/internal/brand"
 	"github.com/6586x57890143/cygnet/internal/chain"
 	"github.com/6586x57890143/cygnet/internal/core"
+	"github.com/6586x57890143/cygnet/internal/earn"
 	"github.com/6586x57890143/cygnet/internal/guard"
 	"github.com/6586x57890143/cygnet/internal/hub"
 	"github.com/6586x57890143/cygnet/internal/intents"
@@ -318,7 +319,14 @@ func run(log *slog.Logger) error {
 		}
 		g, ok := client.Caches.Guild(id)
 		return g.Guild, ok
-	}, func(i discord.Interaction) bool { return router.Admin(i) }, log).Flock(fleet))
+	}, func(i discord.Interaction) bool { return router.Admin(i) }, log).Flock(fleet).Report(func(ctx context.Context, guild snowflake.ID, card discord.ContainerComponent) error {
+		// Someone new on a line goes to the staff channel of the layout
+		// provision keeps there.
+		if client == nil {
+			return errors.New("not connected yet")
+		}
+		return prov.Load().Post(ctx, client.Rest, guild, card)
+	}))
 	// The key sealed sign ins are opened with (tools/sealkey): without it,
 	// nobody can ask to be added when their launch opens.
 	if k := os.Getenv("CYGNET_SEAL_KEY"); k != "" {
@@ -339,7 +347,19 @@ func run(log *slog.Logger) error {
 		// The member add carries a member's own token, so it goes through
 		// REST that logs nothing, even at debug.
 		quiet := rest.NewClient(token, rest.WithLogger(slog.New(slog.DiscardHandler)), rest.WithHTTPClient(watched))
-		inv.Store(invite.New(codes, members{func() *bot.Client { return client }, quiet}, links(), func(i discord.Interaction) bool { return router.Admin(i) }, g, log))
+		// A traced join is given the base role of the layout provision
+		// keeps in its server.
+		inv.Store(invite.New(codes, members{func() *bot.Client { return client }, quiet}, links(), func(i discord.Interaction) bool { return router.Admin(i) }, g, log).Base(func(guild snowflake.ID) string {
+			if p := prov.Load(); p != nil {
+				return p.Base(guild)
+			}
+			return ""
+		}).Earn(func(guild snowflake.ID) []earn.Rule {
+			if p := prov.Load(); p != nil {
+				return p.Earn(guild)
+			}
+			return nil
+		}).Ask(fleet))
 		all = append(all, inv.Load())
 		// A launch's waves come in by invite's way in: added with the
 		// person's own sign in, or an invite only they can take.

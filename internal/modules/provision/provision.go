@@ -25,6 +25,7 @@ import (
 
 	"github.com/6586x57890143/cygnet/internal/brand"
 	"github.com/6586x57890143/cygnet/internal/core"
+	"github.com/6586x57890143/cygnet/internal/earn"
 	"github.com/6586x57890143/cygnet/internal/guard"
 	"github.com/6586x57890143/cygnet/internal/hub"
 	"github.com/6586x57890143/cygnet/internal/intents"
@@ -96,7 +97,7 @@ func (*Module) Help() core.Help {
 	return core.Help{
 		Color: brand.ColorPrimary,
 		Line:  "sets this server up for the flock",
-		About: "/provision opens a panel: the layout this server keeps and how far cygnet goes when it drifts, with the way to everything else. layout shows what a layout would change here before anything happens: roles, channels, who may post where, birds included, and what someone joining is asked. onboarding needs a community server and manage server for cygnet. apply makes exactly those changes and leaves whatever the layout doesn't name alone, and every role gets its colour. start fresh also takes away whatever the layout doesn't name: replace deletes it, archive keeps the old channels hidden in an archive category, and nothing goes before you confirm what goes. fleet shows every bird linked to her, whether it's in this server and whether it holds what it asks for, with a button that adds it or grants the rest. once a layout is applied she keeps an eye on it, and when the server drifts she says so in the layout's staff channel. the panel sets how far she goes: watch only says so, propose adds a button to put it back, and act puts it back and then says what she did. a change made on purpose can be left alone from the report: she stops making it here, the panel lists what's left alone, and forget them hands it back to her. start fresh forgets them too",
+		About: "/provision opens a panel: the layout this server keeps and how far cygnet goes when it drifts, with the way to everything else. layout shows what a layout would change here before anything happens: roles, channels, who may post where, birds included, and what someone joining is asked. onboarding needs a community server and manage server for cygnet. apply makes exactly those changes and leaves whatever the layout doesn't name alone, and every role gets its colour. start fresh also takes away whatever the layout doesn't name: replace deletes it, archive keeps the old channels hidden in an archive category, and nothing goes before you confirm what goes. fleet shows every bird linked to her, whether it's in this server, whether it holds what it asks for and which channels shut it out, with a button that adds it, grants the rest or lets it back in. once a layout is applied she keeps an eye on it, and when the server drifts she says so in the layout's staff channel. the panel sets how far she goes: watch only says so, propose adds a button to put it back, and act puts it back and then says what she did. a change made on purpose can be left alone from the report: she stops making it here, the panel lists what's left alone, and forget them hands it back to her. start fresh forgets them too. a layout with a picker (weiss asks where members are from) has a button on the panel that posts its card in the channel it names: members pick their role there, pick again to change it or clear it. a layout with a lobby (weiss) posts its lobby card with it: the server's picture, its ways in for whoever isn't let in yet and the picker again. weiss is for adults, so the card asks first: 18 or older is shown the ways in, and under 18 is asked once more and then banned",
 	}
 }
 
@@ -113,7 +114,7 @@ func (m *Module) Commands() []core.Command {
 }
 
 func (m *Module) Components() []core.Component {
-	return []core.Component{{ID: refresh, Run: m.again}, {ID: previewID, Run: m.previewAgain}, {ID: applyID, Run: m.applyPressed}, {ID: confirmID, Run: m.confirmPressed}, {ID: homeID, Run: m.home}, {ID: leaveID, Run: m.leavePressed}, {ID: grantID, Run: m.grantPressed}}
+	return []core.Component{{ID: refresh, Run: m.again}, {ID: previewID, Run: m.previewAgain}, {ID: applyID, Run: m.applyPressed}, {ID: confirmID, Run: m.confirmPressed}, {ID: homeID, Run: m.home}, {ID: leaveID, Run: m.leavePressed}, {ID: grantID, Run: m.grantPressed}, {ID: openID, Run: m.openPressed}, {ID: chooseID, Run: m.choosePressed}, {ID: ageID, Run: m.agePressed}}
 }
 
 // again redraws the card in place, for whoever may run /provision.
@@ -129,15 +130,41 @@ func (m *Module) again(ctx context.Context, e *events.ComponentInteractionCreate
 	return nil
 }
 
+// Base is the role, by name, a join cygnet traces into guild is given: the
+// base of the layout she keeps there, or "" for none.
+func (m *Module) Base(guild snowflake.ID) string {
+	return m.keeps(guild).Base
+}
+
+// Earn is what members let into guild earn: the rules of the layout she
+// keeps there, or none.
+func (m *Module) Earn(guild snowflake.ID) []earn.Rule {
+	return m.keeps(guild).Earn
+}
+
+// keeps is the layout cygnet keeps guild to, or the zero one.
+func (m *Module) keeps(guild snowflake.ID) Layout {
+	v, ok := m.kept.Load(guild)
+	if !ok {
+		return Layout{}
+	}
+	l, _ := layout(v.(Kept).Layout)
+	return l
+}
+
 // Rest is what the card reads from Discord.
 type Rest interface {
 	GetRoles(guildID snowflake.ID, opts ...rest.RequestOpt) ([]discord.Role, error)
 	GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
+	GetGuildChannels(guildID snowflake.ID, opts ...rest.RequestOpt) ([]discord.GuildChannel, error)
 }
 
 // card reads cygnet and every linked bird as guild sees them, at once.
 func (m *Module) card(ctx context.Context, r Rest, guild, self snowflake.ID) discord.ContainerComponent {
 	roles, rolesErr := r.GetRoles(guild, rest.WithCtx(ctx))
+	// Read once for every bird: which channels shut one out. Without them
+	// the card still says what each holds server wide.
+	channels, chansErr := r.GetGuildChannels(guild, rest.WithCtx(ctx))
 	birds := []row{{Name: "cygnet", Build: core.Revision(), App: self, Want: m.want()}}
 	if m.fleet != nil {
 		for _, b := range m.fleet.Fleet() {
@@ -153,6 +180,9 @@ func (m *Module) card(ctx context.Context, r Rest, guild, self snowflake.ID) dis
 			}
 			if b.Err == "" && rolesErr == nil {
 				b.member(ctx, r, guild, roles)
+			}
+			if b.In && b.Err == "" && chansErr == nil {
+				b.Shut = shutOut(guild, roles, channels, b.App, b.Roles, botRole(roles, b.App), b.Want)
 			}
 		})
 	}
@@ -178,6 +208,10 @@ type row struct {
 	Wants, Intents gateway.Intents
 	// Err is why it couldn't be read, in a member's words.
 	Err string
+	// Roles is the roles it holds here, and Shut the channels that take
+	// from it what it holds server wide.
+	Roles []snowflake.ID
+	Shut  []shut
 }
 
 func (b *row) manifest(ctx context.Context, f Fleet) {
@@ -214,7 +248,7 @@ func (b *row) member(ctx context.Context, r Rest, guild snowflake.ID, roles []di
 		b.Err = "couldn't look it up here"
 		return
 	}
-	b.In, b.Have = true, permsOf(guild, roles, mem.RoleIDs)
+	b.In, b.Have, b.Roles = true, permsOf(guild, roles, mem.RoleIDs), mem.RoleIDs
 }
 
 func isUnknownMember(err error) bool {
@@ -244,8 +278,7 @@ func reason(err error) string {
 // ID is the guild's) and each of its roles', all of them under
 // Administrator.
 //
-// ponytail: server wide only; a channel's overwrites can still take one
-// away. Per-channel checks come with layouts, which know the channels.
+// A channel's overwrites can still take one away: shutOut finds where.
 func permsOf(guild snowflake.ID, roles []discord.Role, has []snowflake.ID) discord.Permissions {
 	var p discord.Permissions
 	for _, r := range roles {
@@ -284,6 +317,17 @@ func render(guild snowflake.ID, birds []row, hubOn bool, notes ...discord.Contai
 			fix = append(fix, discord.NewLinkButton("grant "+b.Name, install(b.App, b.Want, guild)))
 		default:
 			lines = append(lines, "✓ "+head+"\n-# "+holds(b.Want))
+		}
+		// A channel that takes away what the bird holds server wide: a
+		// button lets it back in everywhere. cygnet can't open a channel to
+		// herself that she can't see; the card says so for a person to do.
+		if len(b.Shut) > 0 {
+			color = worse(color, brand.ColorWarn)
+			at := len(lines) - 1
+			lines[at] = strings.Replace(lines[at], "✓ ", "! ", 1) + "\n" + shutLine(b.Shut)
+			if b.Name != cygnet {
+				fix = append(fix, discord.NewPrimaryButton("let "+b.Name+" in", openID+":"+b.Name))
+			}
 		}
 		// Only a person can switch a privileged intent on, in the bird's
 		// own portal: the card says which and links there.

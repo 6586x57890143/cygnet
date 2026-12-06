@@ -11,6 +11,31 @@ Written 2026-10-13. Read this with `CLAUDE.md` and `SPEC.md`.
 
 Other worktrees under `cygnet.worktrees/` are from merged work and can go.
 
+## M5: earning, for weißcord (2026-12-05)
+
+What it adds: rules in the layout (`internal/earn`, typed values rather than a parsed
+expression, since layouts are Go already), held by `invite` in an hourly sweep (`earn.go`):
+
+- A rule's role is given while it holds and taken away when it stops, only if cygnet
+  gave it (`earned.roles`, migration 010). A role an admin gave is theirs.
+- A rule that earns links adds one to the allowance each time it comes round, while the
+  member holds fewer unused than it keeps; of the rules that hold, the fastest applies.
+- Inputs: tenure, people brought who are still in (a server code or the launch's line),
+  and messages over a window from `skua.check` (skua #265, opt in per server on skua's
+  `/help`). A window skua doesn't answer leaves its rules as they stand, so skua down
+  or off never strips a tier.
+- `/invite` shows the next role by bringing people in and by being active.
+- weiss: a link every 30 days after two weeks in; `pate` at 3 brought, `mäzen` at 10;
+  `elfenbein` 50, `porzellan` 300, `pastell` 1000 messages in 30 days.
+
+Not done yet, deliberately:
+
+- **`vertraut`** (the hidden trust gate): needs skua signals the purge index doesn't
+  hold (replies, distinct days). Given by hand until then.
+- **Sponsor standing** (earning slower when invitees are removed) and **event
+  attendance**: in SPEC, no rule asks for them yet.
+- **Checks on change**: the sweep is hourly; joins and leaves don't trigger it.
+
 ## M6: supporters (feat/support)
 
 What it adds: `/support` at cygnet.lol (the owner's letter, a Discord sign in, the

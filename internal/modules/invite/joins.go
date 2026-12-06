@@ -43,6 +43,7 @@ func (m *Module) OnEvent(ev bot.Event) {
 		}()
 	case *events.GuildsReady:
 		go m.sweep(context.Background())
+		m.sweeping.Do(func() { go m.earning(context.Background()) })
 	}
 }
 

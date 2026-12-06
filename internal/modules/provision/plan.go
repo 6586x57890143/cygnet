@@ -79,7 +79,10 @@ type state struct {
 	required map[snowflake.ID]bool
 	// community is whether the server is one, which onboarding needs, and
 	// onboarding what it has, read only for a layout that has some.
-	community  bool
+	community bool
+	// icons is whether the server may give roles icons, read only for a
+	// layout whose roles have them.
+	icons      bool
 	onboarding *discord.GuildOnboarding
 }
 
@@ -87,8 +90,17 @@ type state struct {
 // that isn't in the server yet.
 func plan(l Layout, s state) (changes []change, waiting []string) {
 	roles := map[string]bool{}
+	// A role's emoji is its icon where the server may show icons (boost
+	// level 2), and leads its name until then: the same role either way,
+	// found by its bare name, renamed when the server gets there.
+	if l.icons() && !s.icons {
+		waiting = append(waiting, "role icons wait for boost level 2; until then each emoji leads its role's name")
+	}
 	for _, want := range l.Roles {
 		roles[want.Name] = true
+		if !s.icons && want.Emoji != "" {
+			want.Name, want.Emoji = want.Emoji+" "+want.Name, ""
+		}
 		have, ok := s.role(want.Name)
 		if !ok {
 			changes = append(changes, change{kind: roleCreate, role: want})
@@ -108,7 +120,7 @@ func plan(l Layout, s state) (changes []change, waiting []string) {
 	}
 	var later []change
 	for i, cat := range l.Categories {
-		name := categoryName(cat.Name, i, len(l.Categories))
+		name := l.category(i)
 		parent, ok := s.channel(cat.Name, discord.ChannelTypeGuildCategory, 0)
 		switch {
 		case !ok:
@@ -146,7 +158,7 @@ func plan(l Layout, s state) (changes []change, waiting []string) {
 				}
 				id, exists := s.target(o.Role)
 				if exists {
-					if cur, ok := have.PermissionOverwrites().Role(id); ok && cur.Allow == o.Allow && cur.Deny == o.Deny {
+					if cur, ok := have.PermissionOverwrites().Role(id); ok && (cur.Allow == o.Allow && cur.Deny == o.Deny || s.granted(o, cur.Allow, cur.Deny)) {
 						continue
 					}
 				}
@@ -173,7 +185,7 @@ func plan(l Layout, s state) (changes []change, waiting []string) {
 // role is the role of the layout called name, never a bot's own.
 func (s state) role(name string) (discord.Role, bool) {
 	for _, r := range s.roles {
-		if !r.Managed && r.ID != s.guild && strings.EqualFold(r.Name, name) {
+		if !r.Managed && r.ID != s.guild && strings.EqualFold(bare(r.Name), bare(name)) {
 			return r, true
 		}
 	}
@@ -233,7 +245,7 @@ func sweep(l Layout, s state) []change {
 		}
 	}
 	for _, r := range s.roles {
-		if r.ID == s.guild || r.Managed || slices.ContainsFunc(l.Roles, func(w Role) bool { return strings.EqualFold(w.Name, r.Name) }) {
+		if r.ID == s.guild || r.Managed || slices.ContainsFunc(l.Roles, func(w Role) bool { return strings.EqualFold(bare(w.Name), bare(r.Name)) }) {
 			continue
 		}
 		rm := change{kind: remove, id: r.ID, role: Role{Name: r.Name}}
@@ -307,6 +319,18 @@ func (s state) birdRole(name string) (snowflake.ID, bool) {
 	return 0, false
 }
 
+// granted is whether a bird's overwrite of allow and deny is the layout's
+// o and more: it allows at least what o allows, and denies only what o
+// denies but cygnet has since granted. A refusal's grant and the fleet
+// card's add to a bird's overwrite, and the layout keeps what they added
+// rather than taking it back.
+func (s state) granted(o Overwrite, allow, deny discord.Permissions) bool {
+	if _, bird := s.birds[o.Role]; !bird {
+		return false
+	}
+	return allow&o.Allow == o.Allow && deny&^o.Deny == 0 && (o.Deny&^deny)&^allow == 0
+}
+
 // target is the role an overwrite names, if it exists yet.
 func (s state) target(name string) (snowflake.ID, bool) {
 	if name == Everyone {
@@ -377,6 +401,11 @@ func wait(bird, channel string) string {
 // differs is what about have a layout's role would change.
 func differs(want Role, have discord.Role) []string {
 	var out []string
+	// Case aside, as roles are matched: what changes a name is an emoji
+	// coming to lead it or leaving it for an icon.
+	if !strings.EqualFold(have.Name, want.Name) {
+		out = append(out, "name")
+	}
 	if have.Permissions != want.Perms {
 		out = append(out, "permissions")
 	}
@@ -385,6 +414,9 @@ func differs(want Role, have discord.Role) []string {
 	}
 	if have.Hoist != want.Hoist {
 		out = append(out, "shown apart")
+	}
+	if want.Emoji != "" && (have.Emoji == nil || *have.Emoji != want.Emoji) {
+		out = append(out, "icon")
 	}
 	return out
 }

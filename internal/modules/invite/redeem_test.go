@@ -145,9 +145,38 @@ func TestRedeemAdds(t *testing.T) {
 	if err != nil || got != (Redeemed{Guild: "3", Added: true}) || s.spends != spends || len(f.added) != 1 {
 		t.Fatalf("a retry: %+v %v, spends %d, added %v", got, err, s.spends, f.added)
 	}
-	// Someone already in another way spends nothing either.
-	if got, err := call(t, m.Redeem, Edge, RedeemAsk{code, "50", ""}); err != nil || !got.(Redeemed).Added || s.spends != spends {
-		t.Fatalf("a member: %+v %v", got, err)
+	// Someone already in by a cause cygnet holds spends nothing either, nor
+	// does the code's owner.
+	s.waved = append(s.waved, "3/50")
+	for _, u := range []string{"50", "5"} {
+		if got, err := call(t, m.Redeem, Edge, RedeemAsk{code, u, ""}); err != nil || !got.(Redeemed).Added || s.spends != spends {
+			t.Fatalf("member %s: %+v %v", u, got, err)
+		}
+	}
+}
+
+// Someone in the server untraced, waiting in the lobby, is let past it by
+// a code: it's spent for them and their join takes it as its cause.
+func TestRedeemLobby(t *testing.T) {
+	m, s, f, code := minted(t)
+	f.members[3] = append(f.members[3], 51, young)
+	if _, err := call(t, m.Redeem, Edge, RedeemAsk{code, young.String(), ""}); !denied(err, Young) {
+		t.Fatalf("a young account: %v", err)
+	}
+	got, err := call(t, m.Redeem, Edge, RedeemAsk{code, "51", ""})
+	if err != nil || got != (Redeemed{Guild: "3", Added: true}) {
+		t.Fatalf("redeem: %+v %v", got, err)
+	}
+	if s.codes[0].SpentBy != 51 || s.codes[0].Arrived.IsZero() {
+		t.Fatalf("code %+v", s.codes[0])
+	}
+	if traced, _ := s.Traced(context.Background(), 3, 51); !traced {
+		t.Fatal("not traced")
+	}
+	// Spent, it lets nobody else past.
+	f.members[3] = append(f.members[3], 52)
+	if _, err := call(t, m.Redeem, Edge, RedeemAsk{code, "52", ""}); !denied(err, Gone) {
+		t.Fatalf("a second: %v", err)
 	}
 }
 
@@ -503,5 +532,37 @@ func TestTree(t *testing.T) {
 	s.fail = errors.New("db down")
 	if _, _, err := press(t, m, "invite:tree:3", as("50", false)); err == nil {
 		t.Fatal("a store failure")
+	}
+}
+
+// Someone let in by a code or a wave is given the server's base role; a
+// join cygnet can't trace isn't, and a server keeping no layout gives none.
+func TestWelcome(t *testing.T) {
+	m, s := setup()
+	f := m.discord.(*fleet)
+	f.roles = []discord.Role{{ID: 3, Name: "@everyone"}, {ID: 40, Name: "weiß"}}
+	s.codes = append(s.codes, storeCode(3, 5, 81, now.Add(-time.Minute)))
+	s.waved = []string{"3/82"}
+	ctx := context.Background()
+	m.arrive(ctx, 3, 81, now)
+	if len(f.given) != 0 {
+		t.Fatal("gave a role with no layout's base wired")
+	}
+	m.Base(func(g snowflake.ID) string {
+		if g == 3 {
+			return "Weiß"
+		}
+		return ""
+	})
+	m.arrive(ctx, 3, 81, now) // by a code
+	m.arrive(ctx, 3, 82, now) // by a wave
+	m.arrive(ctx, 3, 83, now) // untraced
+	if got := strings.Join(f.given, ","); got != "3/81/40,3/82/40" {
+		t.Fatalf("given %s", got)
+	}
+	f.roles = f.roles[:1]
+	m.arrive(ctx, 3, 82, now)
+	if len(f.given) != 2 {
+		t.Fatal("gave a role the server hasn't got")
 	}
 }

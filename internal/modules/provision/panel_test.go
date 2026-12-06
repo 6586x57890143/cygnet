@@ -77,9 +77,14 @@ func TestPanel(t *testing.T) {
 
 // pick is user choosing mode on the panel's select.
 func pick(t *testing.T, m *Module, user, mode string) (discord.InteractionResponseData, error) {
-	e, _ := coretest.Button(t, modeID, func(p map[string]any) {
+	return selectOn(t, m, modeID, user, mode)
+}
+
+// selectOn is user choosing value on the panel's select id.
+func selectOn(t *testing.T, m *Module, id, user, value string) (discord.InteractionResponseData, error) {
+	e, _ := coretest.Button(t, id, func(p map[string]any) {
 		p["member"].(map[string]any)["user"] = map[string]any{"id": user, "username": "u"}
-		p["data"] = map[string]any{"custom_id": modeID, "component_type": 3, "values": []any{mode}}
+		p["data"] = map[string]any{"custom_id": id, "component_type": 3, "values": []any{value}}
 	})
 	var got discord.InteractionResponseData
 	e.Respond = func(_ discord.InteractionResponseType, d discord.InteractionResponseData, _ ...rest.RequestOpt) error {
@@ -167,4 +172,21 @@ func customIDs(cs []discord.LayoutComponent) string {
 		}
 	}
 	return b.String()
+}
+
+// With more than one layout the panel offers them all, and picking one
+// points its buttons at it.
+func TestPanelPicksLayout(t *testing.T) {
+	m := module(nil)
+	ids := customIDs([]discord.LayoutComponent{m.panel(guild, "")})
+	if !strings.Contains(ids, pickID+" ") || !strings.Contains(ids, previewID+":flock ") {
+		t.Fatalf("ids %s", ids)
+	}
+	got, err := selectOn(t, m, pickID, "5", "weiss")
+	if err != nil || !strings.Contains(customIDs(*got.(discord.MessageUpdate).Components), previewID+":weiss ") {
+		t.Fatalf("picked %v", err)
+	}
+	if _, err := selectOn(t, m, pickID, "5", "gone"); err == nil {
+		t.Fatal("picked a layout that isn't compiled in")
+	}
 }

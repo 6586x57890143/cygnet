@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +29,10 @@ type fakeRest struct {
 	roles    []discord.Role
 	rolesErr error
 	members  map[snowflake.ID][]snowflake.ID
+}
+
+func (f *fakeRest) GetGuildChannels(snowflake.ID, ...rest.RequestOpt) ([]discord.GuildChannel, error) {
+	return nil, nil
 }
 
 func (f *fakeRest) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
@@ -280,10 +285,34 @@ func TestCheckAgain(t *testing.T) {
 
 func TestModule(t *testing.T) {
 	m := module(nil)
-	if m.Name() != "provision" || m.Perms() != needs(flock) || len(m.Commands()) != 1 || m.Components()[0].ID != refresh {
+	if m.Name() != "provision" || m.Perms() != needs(flock)|needs(weiss) || len(m.Commands()) != 1 || m.Components()[0].ID != refresh {
 		t.Fatal("contract")
 	}
 	if m.Commands()[0].Tier != core.Admin || m.Want().Required == 0 || m.Help().About == "" {
 		t.Fatal("tier, intents or help")
+	}
+}
+
+// Base is the base role of the layout a server keeps, and none elsewhere.
+func TestBase(t *testing.T) {
+	m := module(nil)
+	m.kept.Store(guild, Kept{Layout: "weiss", Mode: Propose})
+	m.kept.Store(snowflake.ID(9), Kept{Layout: "flock", Mode: Propose})
+	if m.Base(guild) != "weiß" || m.Base(9) != "" || m.Base(8) != "" {
+		t.Fatalf("base %q %q %q", m.Base(guild), m.Base(9), m.Base(8))
+	}
+	if len(m.Earn(guild)) != 6 || m.Earn(9) != nil || m.Earn(8) != nil {
+		t.Fatalf("earn %v %v %v", m.Earn(guild), m.Earn(9), m.Earn(8))
+	}
+}
+
+// A rule's role is one its layout keeps, so applying the layout makes it.
+func TestEarnedRolesAreTheLayouts(t *testing.T) {
+	for _, l := range layouts {
+		for _, r := range l.Earn {
+			if r.Role != "" && !slices.ContainsFunc(l.Roles, func(o Role) bool { return o.Name == r.Role }) {
+				t.Errorf("%s earns %s, which it doesn't keep", l.Name, r.Role)
+			}
+		}
 	}
 }

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
@@ -58,7 +60,9 @@ type guildFake struct {
 	// members is who else is here, by their roles: the birds.
 	members map[snowflake.ID][]snowflake.ID
 	// community is whether it's one, and onboarding what it has.
-	community  bool
+	community bool
+	// icons is whether it may give roles icons.
+	icons      bool
 	onboarding discord.GuildOnboarding
 }
 
@@ -174,6 +178,9 @@ func (g *guildFake) CreateRole(_ snowflake.ID, c discord.RoleCreate, _ ...rest.R
 		}
 	}
 	r := discord.Role{ID: g.next, Name: c.Name, Permissions: *c.Permissions, Color: c.Color, Hoist: c.Hoist, Position: 1}
+	if c.Emoji != "" {
+		r.Emoji = &c.Emoji
+	}
 	g.roles = append(g.roles, r)
 	g.writes = append(g.writes, "create role "+c.Name)
 	return &r, nil
@@ -182,6 +189,12 @@ func (g *guildFake) CreateRole(_ snowflake.ID, c discord.RoleCreate, _ ...rest.R
 func (g *guildFake) UpdateRole(_, id snowflake.ID, u discord.RoleUpdate, _ ...rest.RequestOpt) (*discord.Role, error) {
 	for i, r := range g.roles {
 		if r.ID == id {
+			if u.Emoji != nil {
+				g.roles[i].Emoji = u.Emoji
+			}
+			if u.Name != nil {
+				g.roles[i].Name = *u.Name
+			}
 			if u.Color != nil {
 				g.roles[i].Color = *u.Color
 			}
@@ -292,6 +305,9 @@ func (g *guildFake) GetGuild(snowflake.ID, bool, ...rest.RequestOpt) (*discord.R
 	if g.community {
 		out.Features = []discord.GuildFeature{discord.GuildFeatureCommunity}
 	}
+	if g.icons {
+		out.Features = append(out.Features, discord.GuildFeatureRoleIcons)
+	}
 	if g.rules != 0 {
 		out.RulesChannelID = &g.rules
 	}
@@ -378,8 +394,8 @@ func TestApplyThenNothingLeft(t *testing.T) {
 		"+ role  mod", "+ role  member",
 		"+ group ╭ welcome", "+ text  #📜│rules", "+ text  #📣│announcements",
 		"+ group ├ chatter", "+ text  #💬│general", "+ text  #📷│media", "+ text  #🎨│studio", "+ text  #🎮│play",
-		"+ group ├ song", "+ voice 🔊│lounge",
-		"+ group ╰ nest", "+ text  #🦢│cygnet",
+		"+ group ╰ song", "+ voice 🔊│lounge",
+		"+ group ┄ nest", "+ text  #🦢│cygnet",
 	}, "\n")
 	if got := lines(p.changes); got != want {
 		t.Fatalf("plan:\n%s", got)
@@ -476,7 +492,7 @@ func TestPreview(t *testing.T) {
 	card := p.preview("")
 	text := coretest.Text("", []discord.LayoutComponent{card})
 	for _, want := range []string{"**provision** · flock", "▸ 14 changes to make it match", "```diff\n+ role  mod", "+ text  #🦢│cygnet\n```",
-		"-# #rules: @everyone can't send messages", "-# #announcements: skua can send messages, embed links, attach files"} {
+		"-# #rules #announcements: @everyone can't send messages", "-# #announcements: skua can send messages, embed links, attach files"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("preview lacks %q:\n%s", want, text)
 		}
@@ -618,6 +634,9 @@ func pressOn(t *testing.T, m *Module, g *guildFake, customID, user string) (*[]d
 	}
 	if strings.HasPrefix(customID, grantID) {
 		return &got, m.grantPressed(context.Background(), e)
+	}
+	if strings.HasPrefix(customID, openID) {
+		return &got, m.openPressed(context.Background(), e)
 	}
 	if strings.HasPrefix(customID, homeID+":") || customID == homeID {
 		return &got, m.home(context.Background(), e)
@@ -806,5 +825,151 @@ func TestNames(t *testing.T) {
 	}
 	if (Channel{Name: "x"}).full() != "x" {
 		t.Error("a channel with no emoji is its name")
+	}
+}
+
+// weiss applies whole to an empty server, gates everything but the rules
+// and the lobby on its base role, and a second plan is empty.
+func TestWeiss(t *testing.T) {
+	g := newGuild()
+	m := module(nil)
+	read := func() planned {
+		p, err := m.read(context.Background(), g, guild, self, weiss, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := read()
+	if _, err := apply(context.Background(), g, guard.New(), p.s, weiss, p.changes, func(int) {}); err != nil {
+		t.Fatal(err)
+	}
+	if again := read(); len(again.changes) != 0 {
+		t.Fatalf("a second plan still has:\n%s", lines(again.changes))
+	}
+	if l, ok := layout("weiss"); !ok || l.Base != "weiß" {
+		t.Fatal("weiss isn't compiled in with its base")
+	}
+	// Only the lobby is open to everyone: #rules would list every member.
+	open := map[string]bool{"lobby": true, "cygnet": true}
+	for _, c := range weiss.Categories {
+		for _, ch := range c.Channels {
+			hidden := false
+			for _, o := range ch.Overwrites {
+				hidden = hidden || (o.Role == Everyone && o.Deny&see != 0)
+			}
+			if hidden == open[ch.Name] && ch.Name != "cygnet" {
+				t.Fatalf("#%s: hidden from @everyone %v", ch.Name, hidden)
+			}
+		}
+	}
+}
+
+// Inside weiss, only vertraut brings anything in from outside.
+func TestWeissTrust(t *testing.T) {
+	ch := weiss.Categories[1].Channels[0]
+	var everyone, trusted discord.Permissions
+	for _, o := range ch.Overwrites {
+		switch o.Role {
+		case Everyone:
+			everyone = o.Deny
+		case "vertraut":
+			trusted = o.Allow
+		}
+	}
+	if everyone&risky != risky || trusted != risky {
+		t.Fatalf("#%s denies %d, trusts %d", ch.Name, everyone, trusted)
+	}
+}
+
+// weiss on an empty server is a long plan; its preview still fits in one of
+// Discord's text blocks, and channels that share an overwrite share a line.
+func TestWeissPreviewFits(t *testing.T) {
+	g := newGuild()
+	p, err := module(nil).read(context.Background(), g, guild, self, weiss, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fresh := range []bool{false, true} {
+		if fresh {
+			p, _ = module(nil).read(context.Background(), g, guild, self, weiss, true)
+		}
+		card := p.preview("")
+		text := card.Components[0].(discord.TextDisplayComponent).Content
+		if n := utf8.RuneCountInString(text); n > 4000 {
+			t.Fatalf("preview is %d characters", n)
+		}
+		if !strings.Contains(text, "#general #culture #kaffeehaus") {
+			t.Fatalf("shared overwrites aren't grouped:\n%s", text)
+		}
+	}
+}
+
+// A plan too long for its card says how much it left out.
+func TestDiffCountsWhatDoesntFit(t *testing.T) {
+	var p planned
+	for i := range 400 {
+		p.changes = append(p.changes, change{kind: channelCreate, channel: Channel{Name: fmt.Sprintf("room%03d", i), Overwrites: []Overwrite{{Role: Everyone, Deny: see | risky}}}})
+	}
+	d := p.diff()
+	if n := utf8.RuneCountInString(d); n > room+60 || !strings.Contains(d, " more\n```") {
+		t.Fatalf("diff is %d characters:\n%s", n, d[len(d)-200:])
+	}
+}
+
+// No layout hides a channel from cygnet: one she can't see she can't find
+// again, and the next apply would make it a second time.
+func TestLayoutsShowCygnetEveryChannel(t *testing.T) {
+	for _, l := range layouts {
+		for _, c := range l.Categories {
+			for _, ch := range c.Channels {
+				hidden, shown := false, false
+				for _, o := range ch.Overwrites {
+					hidden = hidden || (o.Role == Everyone && o.Deny&see != 0)
+					shown = shown || (o.Role == Self && o.Allow&see != 0)
+				}
+				if hidden && !shown {
+					t.Errorf("%s: #%s is hidden from cygnet", l.Name, ch.Name)
+				}
+			}
+		}
+	}
+}
+
+// The categories members see draw one tree; a staff one stands apart.
+func TestStaffCategoryOutsideTree(t *testing.T) {
+	var got []string
+	for i := range weiss.Categories {
+		got = append(got, weiss.category(i))
+	}
+	if strings.Join(got, ",") != "╭ welcome,╰ salon,┄ nest" {
+		t.Fatalf("categories %v", got)
+	}
+}
+
+// In #selfies only the trusted post; everyone in sees it and answers in a
+// thread. The tiers above weiß sort the member list.
+func TestWeissSelfiesAndTiers(t *testing.T) {
+	var ows []Overwrite
+	for _, ch := range weiss.Categories[1].Channels {
+		if ch.Name == "selfies" {
+			ows = ch.Overwrites
+		}
+	}
+	allow, deny := map[string]discord.Permissions{}, map[string]discord.Permissions{}
+	for _, o := range ows {
+		allow[o.Role], deny[o.Role] = o.Allow, o.Deny
+	}
+	if deny[Everyone]&(discord.PermissionSendMessages|see|discord.PermissionAttachFiles) != discord.PermissionSendMessages|see|discord.PermissionAttachFiles || deny[Everyone]&discord.PermissionSendMessagesInThreads != 0 || allow["weiß"] != see ||
+		allow["vertraut"]&(discord.PermissionSendMessages|discord.PermissionAttachFiles) != discord.PermissionSendMessages|discord.PermissionAttachFiles {
+		t.Fatalf("selfies %+v", ows)
+	}
+	for _, r := range weiss.Roles {
+		if r.Name == "weiß" {
+			break
+		}
+		if !r.Hoist {
+			t.Fatalf("%s isn't shown apart", r.Name)
+		}
 	}
 }
