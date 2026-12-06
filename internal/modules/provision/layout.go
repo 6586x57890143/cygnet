@@ -2,9 +2,12 @@ package provision
 
 import (
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/disgoorg/disgo/discord"
+
+	"github.com/6586x57890143/cygnet/internal/earn"
 )
 
 // A Layout is a server as cygnet builds it: roles top to bottom, then
@@ -27,9 +30,15 @@ type Layout struct {
 	// Picker is a card where members take one of the layout's roles for
 	// themselves, or nil for none. Its roles are the layout's too.
 	Picker *Picker
+	// Lobby is the card that greets whoever isn't let in yet, or nil for
+	// none: posted with the picker, which it carries too.
+	Lobby *Lobby
 	// Base is the role a join cygnet can trace is given, or "" for none.
 	// A layout that gates on it lets an untraced join see only its lobby.
 	Base string
+	// Earn is what members let in earn, by rule: roles and invites
+	// (internal/earn). Its roles are the layout's too.
+	Earn []earn.Rule
 }
 
 // Role is one role the layout keeps. Perms are its server-wide permissions.
@@ -163,6 +172,9 @@ var flock = Layout{
 	},
 }
 
+// day is a day, for rules.
+const day = 24 * time.Hour
+
 // risky is what a member can bring in from outside the server: links that
 // unfurl, files, other servers' emoji, stickers and sounds, and apps they
 // installed themselves. weiss holds it back until a member has earned the
@@ -195,7 +207,24 @@ var weiss = Layout{
 	Reports:  "cygnet",
 	BotColor: 0x9AA3B5,
 	Base:     "weiß",
-	Picker:   countries,
+	// One link every 30 days after two weeks in; bringing people who stay
+	// earns a role and links sooner; talking colours a member a little,
+	// by what skua counts in the last 30 days.
+	Earn: []earn.Rule{
+		{Tenure: 14 * day, Every: 30 * day, Hold: 1},
+		{Role: "elfenbein", Active: 50, Window: 30 * day},
+		{Role: "porzellan", Active: 300, Window: 30 * day},
+		{Role: "pastell", Active: 1000, Window: 30 * day},
+		{Role: "pate", Brought: 3, Every: 14 * day, Hold: 3},
+		{Role: "mäzen", Brought: 10, Every: 7 * day, Hold: 5},
+	},
+	Picker: countries,
+	Lobby: &Lobby{
+		Channel: "lobby",
+		Art:     "https://cygnet.lol/art/meadow-og.gif?v=1",
+		About:   "invite-only, list based and a little different\nan apolitical home for european culture and heritage\n-# join the line, or skip it if you know someone inside",
+		Adults:  true,
+	},
 	Roles: append([]Role{
 		{Name: "mod", Color: 0x2B4FA3, Perms: moderate, Hoist: true},
 		{Name: "mäzen", Color: 0xE6D3A3, Hoist: true},
@@ -208,14 +237,20 @@ var weiss = Layout{
 	}, countries.roles()...),
 	Categories: []Category{
 		{Name: "welcome", Channels: []Channel{
+			// Hidden from the lobby: a channel everyone sees lists everyone
+			// in its member list.
 			{Emoji: "📜", Name: "rules", Topic: "how the salon works", Overwrites: []Overwrite{
-				{Role: Everyone, Deny: send},
-				{Role: "mod", Allow: send},
+				{Role: Everyone, Deny: see | send},
+				{Role: "weiß", Allow: see},
+				{Role: "mod", Allow: see | send},
+				{Role: Self, Allow: see | post},
+				{Role: Birds, Allow: see},
 			}},
-			{Emoji: "🚪", Name: "lobby", Topic: "invitation only: join the line at cygnet.lol/weisscord", Overwrites: []Overwrite{
+			{Emoji: "🚪", Name: "lobby", Topic: "invitation only: join the line or ask someone inside, on the card here", Overwrites: []Overwrite{
 				{Role: Everyone, Deny: send},
 				{Role: "weiß", Deny: see},
 				{Role: "mod", Allow: see | send},
+				{Role: Self, Allow: see | post},
 			}},
 			{Emoji: "📣", Name: "announcements", Topic: "news from the salon", Overwrites: inside(
 				Overwrite{Role: "mod", Allow: send},

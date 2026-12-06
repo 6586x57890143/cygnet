@@ -112,7 +112,9 @@ func TestChoose(t *testing.T) {
 	}
 }
 
-// The panel posts weiss's picker in #rules, once the layout has made it.
+// The panel posts weiss's picker in #rules and its lobby card, the art,
+// the ways in and the picker again, in #lobby, once the layout has made
+// them.
 func TestPostPicker(t *testing.T) {
 	g := newGuild()
 	if _, err := pressOn(t, module(nil), g, postID+":weiss", "5"); err != nil {
@@ -122,12 +124,37 @@ func TestPostPicker(t *testing.T) {
 		t.Fatal("posted with no #rules")
 	}
 	g.chans = append(g.chans, fakeChan{id: 70, name: "📜│rules", typ: discord.ChannelTypeGuildText})
-	got, err := pressOn(t, module(nil), g, postID+":weiss", "5")
-	if err != nil || len(g.posts(70)) != 1 {
-		t.Fatalf("posted %v, %v", g.posts(70), err)
+	got, _ := pressOn(t, module(nil), g, postID+":weiss", "5")
+	if text := coretest.Text("", *(*got)[0].(discord.MessageUpdate).Components); !strings.Contains(text, "! there's no #lobby yet") || len(g.posts(70)) != 0 {
+		t.Fatalf("posted %d before finding no lobby: %s", len(g.posts(70)), text)
 	}
-	if text := coretest.Text("", *(*got)[0].(discord.MessageUpdate).Components); !strings.Contains(text, "✓ posted the where you're from card in #rules") {
+	g.chans = append(g.chans, fakeChan{id: 71, name: "🚪│lobby", typ: discord.ChannelTypeGuildText})
+	got, err := pressOn(t, module(nil), g, postID+":weiss", "5")
+	if err != nil || len(g.posts(70)) != 1 || len(g.posts(71)) != 1 {
+		t.Fatalf("posted %v %v, %v", g.posts(70), g.posts(71), err)
+	}
+	if text := coretest.Text("", *(*got)[0].(discord.MessageUpdate).Components); !strings.Contains(text, "✓ posted the where you're from card in #rules and the lobby card in #lobby") {
 		t.Fatal(text)
+	}
+	lobby := g.posts(71)[0].Components[0].(discord.ContainerComponent)
+	if art, ok := lobby.Components[0].(discord.MediaGalleryComponent); !ok || art.Items[0].Media.URL != weiss.Lobby.Art {
+		t.Fatalf("the lobby card opens with %T", lobby.Components[0])
+	}
+	var ids []string
+	for _, c := range lobby.Components {
+		if row, ok := c.(discord.ActionRowComponent); ok {
+			for _, x := range row.Components {
+				switch v := x.(type) {
+				case discord.ButtonComponent:
+					ids = append(ids, v.CustomID)
+				case discord.StringSelectMenuComponent:
+					ids = append(ids, v.CustomID)
+				}
+			}
+		}
+	}
+	if got := strings.Join(ids, " "); got != "provision-age:weiss:minor provision-age:weiss:adult provision-choose:weiss:0 provision-choose:weiss:1 provision-choose:weiss:2 provision-choose:weiss:3 provision-choose:weiss:clear" {
+		t.Fatalf("the lobby card's controls: %s", got)
 	}
 	if _, err := pressOn(t, module(nil), g, postID+":flock", "5"); err == nil {
 		t.Fatal("flock has no picker to post")

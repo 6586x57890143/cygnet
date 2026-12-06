@@ -30,6 +30,9 @@ const (
 	settleBy = 15 * time.Minute
 	// most is the most minutes at the ceiling a wave can be.
 	most = 20
+	// wait is how long someone is on the line before a wave lets them in:
+	// time for the admins to read who they are in the staff channel.
+	wait = 24 * time.Hour
 )
 
 // pace is skua's answer to skua.pace: messages a minute in the server now,
@@ -199,11 +202,37 @@ func (m *Module) turn(ctx context.Context, l store.Launch, now time.Time) error 
 			}
 		}
 		size, why := next(reading{ceiling: l.Ceiling, last: last, joins: m.joins.peak(l.Guild, last.Opened, now), pace: m.pace(ctx, l.Guild)})
-		if _, err := m.store.Admit(ctx, l.Name, size, why, now); err != nil {
+		if _, err := m.store.Admit(ctx, l.Name, size, why, now, wait); err != nil {
 			return err
 		}
 	}
+	if err := m.letInside(ctx, l); err != nil {
+		return err
+	}
 	return m.addSealed(ctx, l, now)
+}
+
+// letInside lets in, once each since boot, whoever a wave let in who
+// was already in the server untraced, a join cygnet didn't make: the door
+// finds them in, records their wave and gives them the base role, with no
+// sign in and no visit to their page.
+func (m *Module) letInside(ctx context.Context, l store.Launch) error {
+	if m.door == nil {
+		return nil
+	}
+	users, err := m.store.Inside(ctx, l.Name)
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		if _, tried := m.inside.LoadOrStore(u, true); tried {
+			continue
+		}
+		if _, _, err := m.door(ctx, l.Guild, u, ""); err != nil {
+			m.log.Info("letting in someone already in the server", "launch", l.Name, "err", err)
+		}
+	}
+	return nil
 }
 
 // pace asks skua how busy guild is, or nil when it can't say.

@@ -178,10 +178,12 @@ func (s *Codes) Spend(ctx context.Context, hash []byte, user snowflake.ID, now t
 
 // Arrive records user joining guild at at, caused by the code they spent
 // there and haven't arrived by yet, or else the launch wave that let them
-// in, or untraced if there is neither: the cause is read, never guessed. A member already recorded as in keeps
-// their row, so a direct add and its gateway event record one join; a code
-// they spent meanwhile is marked arrived, so it isn't pending forever. It
-// returns who vouched for them, or 0.
+// in, or untraced if there is neither: the cause is read, never guessed. A
+// member already recorded as in by a cause keeps their row, so a direct add
+// and its gateway event record one join; a code they spent meanwhile is
+// marked arrived, so it isn't pending forever. One recorded as in untraced,
+// who came some other way before cygnet let them in, takes the cause they
+// have now. It returns who vouched for them, or 0.
 func (s *Codes) Arrive(ctx context.Context, guild, user snowflake.ID, at time.Time) (snowflake.ID, error) {
 	var sponsor *int64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -190,12 +192,12 @@ func (s *Codes) Arrive(ctx context.Context, guild, user snowflake.ID, at time.Ti
 		if err := lock(ctx, tx, "arrive ", guild, " ", user); err != nil {
 			return err
 		}
-		var in bool
-		if err := tx.QueryRow(ctx, "select exists (select 1 from joined where guild_id = $1 and user_id = $2 and left_at is null)",
-			int64(guild), int64(user)).Scan(&in); err != nil {
+		var traced bool
+		if err := tx.QueryRow(ctx, "select exists (select 1 from joined where guild_id = $1 and user_id = $2 and left_at is null and (code is not null or wave is not null))",
+			int64(guild), int64(user)).Scan(&traced); err != nil {
 			return err
 		}
-		if in {
+		if traced {
 			_, err := tx.Exec(ctx, "update code set arrived = $3 where guild_id = $1 and spent_by = $2 and arrived is null",
 				int64(guild), int64(user), at)
 			return err
@@ -218,7 +220,7 @@ func (s *Codes) Arrive(ctx context.Context, guild, user snowflake.ID, at time.Ti
 			}
 		}
 		_, err = tx.Exec(ctx, `insert into joined (guild_id, user_id, at, code, sponsor, wave) values ($1, $2, $3, $4, $5, $6)
-			on conflict (guild_id, user_id) do update set at = excluded.at, code = excluded.code, sponsor = excluded.sponsor, wave = excluded.wave, left_at = null`,
+			on conflict (guild_id, user_id) do update set at = case when joined.left_at is null then joined.at else excluded.at end, code = excluded.code, sponsor = excluded.sponsor, wave = excluded.wave, left_at = null`,
 			int64(guild), int64(user), at, hash, sponsor, wave)
 		return err
 	})
@@ -292,5 +294,78 @@ func (s *Codes) Each(ctx context.Context, guild snowflake.ID) (int, error) {
 func (s *Codes) SetEach(ctx context.Context, guild snowflake.ID, n int) error {
 	_, err := s.pool.Exec(ctx, "insert into invites (guild_id, each) values ($1, $2) on conflict (guild_id) do update set each = excluded.each",
 		int64(guild), n)
+	return err
+}
+
+// Brought is how many people each member of guild brought in who are still
+// there: by a code of theirs into the server, or by their invite onto its
+// launch's line.
+func (s *Codes) Brought(ctx context.Context, guild snowflake.ID) (map[snowflake.ID]int, error) {
+	rows, _ := s.pool.Query(ctx, `select sponsor, count(*) from (
+			select distinct j.user_id, coalesce(j.sponsor, c.owner_id) as sponsor from joined j
+			left join launch x on x.guild_id = j.guild_id
+			left join line l on l.launch = x.name and l.user_id = j.user_id
+			left join code c on c.hash = l.code
+			where j.guild_id = $1 and j.left_at is null
+		) t where sponsor is not null group by sponsor`, int64(guild))
+	out := map[snowflake.ID]int{}
+	var sponsor int64
+	var n int
+	_, err := pgx.ForEachRow(rows, []any{&sponsor, &n}, func() error {
+		out[snowflake.ID(sponsor)] = n
+		return nil
+	})
+	return out, err
+}
+
+// Earned is what a member earned in a server by its rules: invites on top
+// of its allowance, when the last came, and the roles cygnet gave them.
+type Earned struct {
+	Invites int
+	Last    time.Time
+	Roles   []string
+}
+
+// Earnings is what every member of guild earned, by member.
+func (s *Codes) Earnings(ctx context.Context, guild snowflake.ID) (map[snowflake.ID]Earned, error) {
+	rows, _ := s.pool.Query(ctx, "select user_id, invites, last_at, roles from earned where guild_id = $1", int64(guild))
+	out := map[snowflake.ID]Earned{}
+	var user int64
+	var e Earned
+	var last *time.Time
+	_, err := pgx.ForEachRow(rows, []any{&user, &e.Invites, &last, &e.Roles}, func() error {
+		e.Last = time.Time{}
+		if last != nil {
+			e.Last = *last
+		}
+		out[snowflake.ID(user)] = e
+		return nil
+	})
+	return out, err
+}
+
+// Invites is how many invites user earned in guild.
+func (s *Codes) Invites(ctx context.Context, guild, user snowflake.ID) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, "select invites from earned where guild_id = $1 and user_id = $2", int64(guild), int64(user)).Scan(&n)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
+}
+
+// Earn gives user one more invite in guild, earned at now.
+func (s *Codes) Earn(ctx context.Context, guild, user snowflake.ID, now time.Time) error {
+	_, err := s.pool.Exec(ctx, `insert into earned (guild_id, user_id, invites, last_at) values ($1, $2, 1, $3)
+		on conflict (guild_id, user_id) do update set invites = earned.invites + 1, last_at = excluded.last_at`,
+		int64(guild), int64(user), now)
+	return err
+}
+
+// SetRoles keeps the roles cygnet gave user in guild by a rule.
+func (s *Codes) SetRoles(ctx context.Context, guild, user snowflake.ID, roles []string) error {
+	_, err := s.pool.Exec(ctx, `insert into earned (guild_id, user_id, roles) values ($1, $2, $3)
+		on conflict (guild_id, user_id) do update set roles = excluded.roles`,
+		int64(guild), int64(user), roles)
 	return err
 }

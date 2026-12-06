@@ -850,7 +850,8 @@ func TestWeiss(t *testing.T) {
 	if l, ok := layout("weiss"); !ok || l.Base != "weiß" {
 		t.Fatal("weiss isn't compiled in with its base")
 	}
-	open := map[string]bool{"rules": true, "lobby": true, "cygnet": true}
+	// Only the lobby is open to everyone: #rules would list every member.
+	open := map[string]bool{"lobby": true, "cygnet": true}
 	for _, c := range weiss.Categories {
 		for _, ch := range c.Channels {
 			hidden := false

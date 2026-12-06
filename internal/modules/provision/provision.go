@@ -25,6 +25,7 @@ import (
 
 	"github.com/6586x57890143/cygnet/internal/brand"
 	"github.com/6586x57890143/cygnet/internal/core"
+	"github.com/6586x57890143/cygnet/internal/earn"
 	"github.com/6586x57890143/cygnet/internal/guard"
 	"github.com/6586x57890143/cygnet/internal/hub"
 	"github.com/6586x57890143/cygnet/internal/intents"
@@ -96,7 +97,7 @@ func (*Module) Help() core.Help {
 	return core.Help{
 		Color: brand.ColorPrimary,
 		Line:  "sets this server up for the flock",
-		About: "/provision opens a panel: the layout this server keeps and how far cygnet goes when it drifts, with the way to everything else. layout shows what a layout would change here before anything happens: roles, channels, who may post where, birds included, and what someone joining is asked. onboarding needs a community server and manage server for cygnet. apply makes exactly those changes and leaves whatever the layout doesn't name alone, and every role gets its colour. start fresh also takes away whatever the layout doesn't name: replace deletes it, archive keeps the old channels hidden in an archive category, and nothing goes before you confirm what goes. fleet shows every bird linked to her, whether it's in this server, whether it holds what it asks for and which channels shut it out, with a button that adds it, grants the rest or lets it back in. once a layout is applied she keeps an eye on it, and when the server drifts she says so in the layout's staff channel. the panel sets how far she goes: watch only says so, propose adds a button to put it back, and act puts it back and then says what she did. a change made on purpose can be left alone from the report: she stops making it here, the panel lists what's left alone, and forget them hands it back to her. start fresh forgets them too. a layout with a picker (weiss asks where members are from) has a button on the panel that posts its card in the channel it names: members pick their role there, pick again to change it or clear it",
+		About: "/provision opens a panel: the layout this server keeps and how far cygnet goes when it drifts, with the way to everything else. layout shows what a layout would change here before anything happens: roles, channels, who may post where, birds included, and what someone joining is asked. onboarding needs a community server and manage server for cygnet. apply makes exactly those changes and leaves whatever the layout doesn't name alone, and every role gets its colour. start fresh also takes away whatever the layout doesn't name: replace deletes it, archive keeps the old channels hidden in an archive category, and nothing goes before you confirm what goes. fleet shows every bird linked to her, whether it's in this server, whether it holds what it asks for and which channels shut it out, with a button that adds it, grants the rest or lets it back in. once a layout is applied she keeps an eye on it, and when the server drifts she says so in the layout's staff channel. the panel sets how far she goes: watch only says so, propose adds a button to put it back, and act puts it back and then says what she did. a change made on purpose can be left alone from the report: she stops making it here, the panel lists what's left alone, and forget them hands it back to her. start fresh forgets them too. a layout with a picker (weiss asks where members are from) has a button on the panel that posts its card in the channel it names: members pick their role there, pick again to change it or clear it. a layout with a lobby (weiss) posts its lobby card with it: the server's picture, its ways in for whoever isn't let in yet and the picker again. weiss is for adults, so the card asks first: 18 or older is shown the ways in, and under 18 is asked once more and then banned",
 	}
 }
 
@@ -113,7 +114,7 @@ func (m *Module) Commands() []core.Command {
 }
 
 func (m *Module) Components() []core.Component {
-	return []core.Component{{ID: refresh, Run: m.again}, {ID: previewID, Run: m.previewAgain}, {ID: applyID, Run: m.applyPressed}, {ID: confirmID, Run: m.confirmPressed}, {ID: homeID, Run: m.home}, {ID: leaveID, Run: m.leavePressed}, {ID: grantID, Run: m.grantPressed}, {ID: openID, Run: m.openPressed}, {ID: chooseID, Run: m.choosePressed}}
+	return []core.Component{{ID: refresh, Run: m.again}, {ID: previewID, Run: m.previewAgain}, {ID: applyID, Run: m.applyPressed}, {ID: confirmID, Run: m.confirmPressed}, {ID: homeID, Run: m.home}, {ID: leaveID, Run: m.leavePressed}, {ID: grantID, Run: m.grantPressed}, {ID: openID, Run: m.openPressed}, {ID: chooseID, Run: m.choosePressed}, {ID: ageID, Run: m.agePressed}}
 }
 
 // again redraws the card in place, for whoever may run /provision.
@@ -132,15 +133,23 @@ func (m *Module) again(ctx context.Context, e *events.ComponentInteractionCreate
 // Base is the role, by name, a join cygnet traces into guild is given: the
 // base of the layout she keeps there, or "" for none.
 func (m *Module) Base(guild snowflake.ID) string {
+	return m.keeps(guild).Base
+}
+
+// Earn is what members let into guild earn: the rules of the layout she
+// keeps there, or none.
+func (m *Module) Earn(guild snowflake.ID) []earn.Rule {
+	return m.keeps(guild).Earn
+}
+
+// keeps is the layout cygnet keeps guild to, or the zero one.
+func (m *Module) keeps(guild snowflake.ID) Layout {
 	v, ok := m.kept.Load(guild)
 	if !ok {
-		return ""
+		return Layout{}
 	}
-	l, ok := layout(v.(Kept).Layout)
-	if !ok {
-		return ""
-	}
-	return l.Base
+	l, _ := layout(v.(Kept).Layout)
+	return l
 }
 
 // Rest is what the card reads from Discord.

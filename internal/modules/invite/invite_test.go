@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -35,6 +36,44 @@ type memory struct {
 	arrived []string
 	left    []string
 	waved   []string // who a launch's wave let in, "guild/user"
+	brought map[snowflake.ID]int
+	earned  map[snowflake.ID]store.Earned
+}
+
+func (s *memory) Brought(context.Context, snowflake.ID) (map[snowflake.ID]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.brought), s.fail
+}
+
+func (s *memory) Earnings(context.Context, snowflake.ID) (map[snowflake.ID]store.Earned, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.earned), s.fail
+}
+
+func (s *memory) Invites(_ context.Context, _, user snowflake.ID) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.earned[user].Invites, s.fail
+}
+
+func (s *memory) Earn(_ context.Context, _, user snowflake.ID, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.earned[user]
+	e.Invites, e.Last = e.Invites+1, now
+	s.earned[user] = e
+	return s.fail
+}
+
+func (s *memory) SetRoles(_ context.Context, _, user snowflake.ID, roles []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.earned[user]
+	e.Roles = roles
+	s.earned[user] = e
+	return s.fail
 }
 
 func (s *memory) counted(guild, owner snowflake.ID, now time.Time) int {
@@ -211,7 +250,11 @@ type fleet struct {
 	on      []snowflake.ID // the channel each invite opened on
 	texts   []discord.GuildChannel
 	roles   []discord.Role
-	given   []string // roles given, "guild/user/role"
+	given   []string                        // roles given, "guild/user/role"
+	taken   []string                        // roles taken away, "guild/user/role"
+	held    map[snowflake.ID][]snowflake.ID // each member's roles, by user
+	dmErr   error                           // a dm answers with it
+	dms     map[snowflake.ID][]discord.MessageCreate
 }
 
 func (f *fleet) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
@@ -223,6 +266,26 @@ func (f *fleet) AddMemberRole(guild, user, role snowflake.ID, _ ...rest.RequestO
 	defer f.mu.Unlock()
 	f.given = append(f.given, fmt.Sprint(guild, "/", user, "/", role))
 	return nil
+}
+
+func (f *fleet) RemoveMemberRole(guild, user, role snowflake.ID, _ ...rest.RequestOpt) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.taken = append(f.taken, fmt.Sprint(guild, "/", user, "/", role))
+	return nil
+}
+
+// GetMembers lists guild's members after after, limit at a time.
+func (f *fleet) GetMembers(guild snowflake.ID, limit int, after snowflake.ID, _ ...rest.RequestOpt) ([]discord.Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []discord.Member
+	for _, u := range f.members[guild] {
+		if u > after && len(out) < limit {
+			out = append(out, discord.Member{User: discord.User{ID: u}, JoinedAt: &joinedAt, RoleIDs: f.held[u]})
+		}
+	}
+	return out, f.fail
 }
 
 func (f *fleet) Guilds() []discord.Guild { return f.guilds }
@@ -238,7 +301,7 @@ func (f *fleet) GetMember(guild, user snowflake.ID, _ ...rest.RequestOpt) (*disc
 		return nil, f.fail
 	}
 	if slices.Contains(f.members[guild], user) {
-		return &discord.Member{User: discord.User{ID: user, Username: fmt.Sprint("user", user)}, JoinedAt: &joinedAt}, nil
+		return &discord.Member{User: discord.User{ID: user, Username: fmt.Sprint("user", user)}, JoinedAt: &joinedAt, RoleIDs: f.held[user]}, nil
 	}
 	return nil, &rest.Error{Code: rest.JSONErrorCodeUnknownMember}
 }
@@ -286,7 +349,7 @@ func (f *fleet) GetGuildChannels(snowflake.ID, ...rest.RequestOpt) ([]discord.Gu
 // Servers: 3 is coretest's, 30 another member 5 is in, 31 one they aren't.
 // 50 is an admin of 3, and 60 owns 30.
 func setup() (*Module, *memory) {
-	s := &memory{each: map[snowflake.ID]int{}}
+	s := &memory{each: map[snowflake.ID]int{}, earned: map[snowflake.ID]store.Earned{}}
 	f := &fleet{
 		guilds:  []discord.Guild{{ID: 3, Name: "nest", OwnerID: 1}, {ID: 30, Name: "pond", OwnerID: 60}, {ID: 31, Name: "reeds", OwnerID: 1}},
 		members: map[snowflake.ID][]snowflake.ID{3: {5, 50}, 30: {5, 60}, 31: {7}},
@@ -583,7 +646,7 @@ func TestRefusals(t *testing.T) {
 
 func TestModule(t *testing.T) {
 	m, _ := setup()
-	if m.Name() != "invite" || m.Perms() == 0 || m.Want().Required == 0 || m.Help().About == "" || len(m.Components()) != 1 {
+	if m.Name() != "invite" || m.Perms() == 0 || m.Want().Required == 0 || m.Help().About == "" || len(m.Components()) != 2 || m.Components()[1].ID != askID {
 		t.Fatal("module shape")
 	}
 	c := m.Commands()[0]

@@ -86,6 +86,11 @@ type Module struct {
 	// it once.
 	joins   joins
 	flowing sync.Once
+	// inside is who letInside has tried since boot, so a member who left
+	// unseen isn't sent an invite every minute.
+	inside sync.Map
+	// report posts a card in a server's staff channel; nil until wired.
+	report func(ctx context.Context, guild snowflake.ID, card discord.ContainerComponent) error
 }
 
 func New(edge *Edge, s *store.Launches, guild func(snowflake.ID) (discord.Guild, bool), admin func(discord.Interaction) bool, log *slog.Logger) *Module {
@@ -110,7 +115,7 @@ func (*Module) Help() core.Help {
 	return core.Help{
 		Color: brand.ColorPrimary,
 		Line:  "a page at cygnet.lol where people get in line",
-		About: "/launch opens this server's launch. the first time, you name its page and it lives at cygnet.lol/<name> with the server's name and picture, which follow the server when they change. after that the panel is the campaign: how many are on the list and in line, and the invites given and taken. gathering lets people get on the list, closed stops new sign ups and open means the server is open. release gives the next people in line their invites. every change lands in a ledger cygnet checks each time the panel opens. who's on the list is on the web, behind a discord sign in, for the server's owner only",
+		About: "/launch opens this server's launch. the first time, you name its page and it lives at cygnet.lol/<name> with the server's name and picture, which follow the server when they change. after that the panel is the campaign: how many are on the list and in line, and the invites given and taken. gathering lets people get on the list, closed stops new sign ups and open lets the line in by waves while people can still get on it. a wave lets in only someone who has waited a day, so the admins can read who they are first. release gives the next people in line their invites. every change lands in a ledger cygnet checks each time the panel opens. who's on the list is on the web, behind a discord sign in, for the server's owner only. someone already in the server can join the line from the lobby card /provision posts, with no sign in: they say why they want in, and once they've waited a day a wave lets them in there. everyone new on the line is posted in the layout's staff channel, from the lobby, the web or someone's invite, with why they want in when they said, let them in for an admin to let them in sooner and turn them away to take them off the line",
 	}
 }
 
@@ -127,11 +132,11 @@ func (m *Module) Commands() []core.Command {
 }
 
 func (m *Module) Components() []core.Component {
-	return []core.Component{{ID: id, Run: m.click}}
+	return []core.Component{{ID: id, Run: m.click}, {ID: lobbyID, Run: m.lobby}, {ID: letInID, Run: m.letIn}, {ID: turnAwayID, Run: m.turnAway}}
 }
 
 func (m *Module) Modals() []core.Modal {
-	return []core.Modal{{ID: nameID, Run: m.named}}
+	return []core.Modal{{ID: nameID, Run: m.named}, {ID: whyID, Run: m.joined}}
 }
 
 // OnEvent sends a launch's server again when its name or picture changes,
@@ -396,7 +401,7 @@ func (m *Module) panel(ctx context.Context, guild snowflake.ID, note string) (di
 		return discord.ContainerComponent{}, err
 	}
 	b.WriteString("\n" + valveLine(l, w, s.Admitted))
-	b.WriteString("\n-# gathering lets people get on the list; closed stops new sign ups; open lets the line in by waves, invites still bring friends in, and the clock on deleting the list starts")
+	b.WriteString("\n-# gathering lets people get on the list; closed stops new sign ups; open lets the line in by waves, a day after each person joined, people can still get on it and invites still bring friends in, and the clock on deleting the list starts")
 	if !l.Opens.IsZero() {
 		b.WriteString("\n-# opened " + l.Opens.UTC().Format(time.DateOnly))
 	}

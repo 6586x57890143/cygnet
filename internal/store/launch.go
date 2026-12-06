@@ -197,9 +197,9 @@ func nullable(s string) *string {
 	return &s
 }
 
-// Join puts user at the back of the launch's line while it's gathering:
-// held, with why, when they look like someone already on it. It returns
-// their place.
+// Join puts user at the back of the launch's line, while it's gathering or
+// open: held, with why, when they look like someone already on it. It
+// returns their place.
 func (s *Launches) Join(ctx context.Context, name string, user snowflake.ID, held string, sealed []byte, now time.Time) (int, error) {
 	var place int
 	err := s.commit(ctx, name, func(tx pgx.Tx, add func(entry) error) error {
@@ -207,7 +207,7 @@ func (s *Launches) Join(ctx context.Context, name string, user snowflake.ID, hel
 		if err != nil {
 			return err
 		}
-		if stage != StageGathering {
+		if stage == StageClosed {
 			return ErrClosed
 		}
 		err = tx.QueryRow(ctx, `insert into line (launch, user_id, place, held, sealed, at)
@@ -492,7 +492,8 @@ func (s *Launches) Forget(ctx context.Context, user snowflake.ID, now time.Time)
 				return err
 			}
 		}
-		return nil
+		_, err := tx.Exec(ctx, "delete from earned where user_id = $1", int64(user))
+		return err
 	})
 }
 
