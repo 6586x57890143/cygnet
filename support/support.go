@@ -148,7 +148,7 @@ func Advert(b Brand) Page {
 				fact("terms", "a month or more, paid up front", "nothing renews by itself"),
 				fact("promise", "nothing the bots do is ever locked behind it"),
 			}, "\n")),
-			discord.ActionRowComponent{Components: []discord.InteractiveComponent{link("back the birds", b.button(IconBadge))}},
+			discord.ActionRowComponent{Components: []discord.ActionRowSubComponent{link("back the birds", b.button(IconBadge))}},
 		},
 		Footer: "support.cygnet.lol",
 	}
@@ -168,7 +168,7 @@ func Welcome(b Brand, thanks string) Page {
 				fact("perks", "a role", "preview builds", "a say"),
 				fact("terms", "from a month, paid up front", "nothing renews by itself"),
 			}, "\n")),
-			discord.ActionRowComponent{Components: []discord.InteractiveComponent{link("back the birds too", b.button(IconBadge))}},
+			discord.ActionRowComponent{Components: []discord.ActionRowSubComponent{link("back the birds too", b.button(IconBadge))}},
 		},
 		Footer: "support.cygnet.lol",
 	}

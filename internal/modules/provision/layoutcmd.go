@@ -343,8 +343,8 @@ func (p planned) card(note string, act bool) discord.ContainerComponent {
 
 // buttons are the plan's controls: grant cygnet what she's short of, apply
 // it (or archive and replace in a fresh start), and check again.
-func (p planned) buttons() []discord.InteractiveComponent {
-	var buttons []discord.InteractiveComponent
+func (p planned) buttons() []discord.ActionRowSubComponent {
+	var buttons []discord.ActionRowSubComponent
 	if p.short != 0 {
 		buttons = append(buttons, discord.NewLinkButton("grant cygnet", install(p.self, needs(p.l), p.s.guild)))
 	}

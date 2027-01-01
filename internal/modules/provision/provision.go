@@ -296,7 +296,7 @@ func permsOf(guild snowflake.ID, roles []discord.Role, has []snowflake.ID) disco
 func render(guild snowflake.ID, birds []row, hubOn bool, notes ...discord.ContainerSubComponent) discord.ContainerComponent {
 	color := brand.ColorOK
 	var lines []string
-	var fix []discord.InteractiveComponent
+	var fix []discord.ActionRowSubComponent
 	for _, b := range birds {
 		head := "**" + b.Name + "**"
 		if b.Build != "" {

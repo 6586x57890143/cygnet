@@ -236,7 +236,7 @@ type record struct {
 
 // newRecord is a record titled title, its facts in sections (who and
 // where, then what) and notes in the footer, with controls in row.
-func newRecord(color int, title string, sections [][][2]string, notes []string, row ...discord.InteractiveComponent) record {
+func newRecord(color int, title string, sections [][][2]string, notes []string, row ...discord.ActionRowSubComponent) record {
 	e, files := brand.Embed(color, "provision", title, "")
 	e.Fields = brand.Fields(sections...)
 	for _, n := range notes {
@@ -261,7 +261,7 @@ func (r record) text() string {
 }
 
 // with is r with another row of controls under it, or r for none.
-func (r record) with(row ...discord.InteractiveComponent) record {
+func (r record) with(row ...discord.ActionRowSubComponent) record {
 	if len(row) > 0 {
 		r.rows = append(slices.Clone(r.rows), discord.NewActionRow(row...))
 	}
