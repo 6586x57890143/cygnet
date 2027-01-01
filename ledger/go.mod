@@ -2,7 +2,7 @@ module github.com/6586x57890143/cygnet/ledger
 
 go 1.26.0
 
-require github.com/disgoorg/disgo v0.19.6
+require github.com/disgoorg/disgo v0.21.0
 
 require (
 	github.com/disgoorg/json/v2 v2.0.0 // indirect

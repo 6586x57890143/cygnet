@@ -405,14 +405,14 @@ func (m *Module) panel(ctx context.Context, guild snowflake.ID, note string) (di
 	if !l.Opens.IsZero() {
 		b.WriteString("\n-# opened " + l.Opens.UTC().Format(time.DateOnly))
 	}
-	stage := func(st string) discord.InteractiveComponent {
+	stage := func(st string) discord.ActionRowSubComponent {
 		btn := discord.NewSecondaryButton(st, id+":stage:"+st)
 		if st == l.Stage {
 			btn = btn.AsDisabled()
 		}
 		return btn
 	}
-	release := func(n int) discord.InteractiveComponent {
+	release := func(n int) discord.ActionRowSubComponent {
 		btn := discord.NewPrimaryButton(fmt.Sprintf("release to next %d", n), fmt.Sprintf("%s:release:%d", id, n))
 		if s.Waiting == 0 {
 			btn = btn.AsDisabled()
@@ -455,7 +455,7 @@ func valveLine(l store.Launch, w store.Wave, admitted int) string {
 	return fmt.Sprintf("%s\n-# wave %d let in %s, %d of them here; %s let in so far\n-# %s", line, w.ID, people(w.Admitted), w.Arrived, people(admitted), w.Why)
 }
 
-func ceilingMenu(c int) discord.InteractiveComponent {
+func ceilingMenu(c int) discord.ActionRowSubComponent {
 	var opts []discord.StringSelectMenuOption
 	for _, n := range ceilings {
 		o := discord.StringSelectMenuOption{Label: fmt.Sprintf("under %d joins a minute", n), Value: strconv.Itoa(n)}
@@ -465,7 +465,7 @@ func ceilingMenu(c int) discord.InteractiveComponent {
 	return discord.NewStringSelectMenu(id+":ceiling", "how fast waves come in", opts...)
 }
 
-func valveButton(paused bool) discord.InteractiveComponent {
+func valveButton(paused bool) discord.ActionRowSubComponent {
 	if paused {
 		return discord.NewPrimaryButton("run the valve", id+":valve:run")
 	}

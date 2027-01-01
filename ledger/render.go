@@ -345,7 +345,7 @@ func buttons(bs []Button) *discord.ActionRowComponent {
 	if len(bs) == 0 {
 		return nil
 	}
-	items := make([]discord.InteractiveComponent, 0, len(bs))
+	items := make([]discord.ActionRowSubComponent, 0, len(bs))
 	for _, b := range bs {
 		switch {
 		case b.URL != "":
