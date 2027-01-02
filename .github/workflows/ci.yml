@@ -44,7 +44,7 @@ jobs:
       - run: go -C ledger vet ./... && go -C ledger test -race ./...
       # support too: the supporter cards every bird posts, on disgo alone.
       - run: go -C support vet ./... && go -C support test -race ./...
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.14.0
       - run: scripts/coverage.sh
